@@ -77,7 +77,7 @@ const AMENITY_TILES = [
 export function ListingDetailPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
-  const { user, openOrCreateConversation } = useUser();
+  const { user } = useUser();
 
   const [listing, setListing] = useState<Listing | null>(() => {
     const fallback = loadAllListings().find((item) => item.id === id) ?? null;
@@ -752,16 +752,14 @@ export function ListingDetailPage() {
                 <button
                   type="button"
                   onClick={async () => {
-                    const conv = await openOrCreateConversation({
+                    const res = await apiClient.post("/conversations", {
                       type: "owner",
-                      listing: {
-                        id: listing.id,
-                        title: listing.title,
-                        rent: listing.rent,
-                        ownerName: listing.ownerName,
-                      },
+                      listingId: listing.id,
                     });
-                    navigate(`/chat?tab=messages&conv=${conv.id}`);
+                    const conversationId = res.data?.conversation?._id;
+                    if (conversationId) {
+                      navigate(`/chat?tab=messages&conv=${conversationId}`);
+                    }
                   }}
                   className="inline-flex min-h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-full bg-[#059669] px-5 text-sm font-semibold text-white transition-colors hover:bg-[#047857]"
                 >

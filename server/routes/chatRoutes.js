@@ -3,6 +3,7 @@ const Conversation = require("../models/Conversation");
 const Listing = require("../models/Listing");
 const Message = require("../models/Message");
 const { protect } = require("../middleware/auth");
+const mongoose = require("mongoose");
 
 const conversationRouter = express.Router();
 const messageRouter = express.Router();
@@ -12,7 +13,14 @@ conversationRouter.get("/", protect, async (req, res) => {
   try {
     const conversations = await Conversation.find({
       participantIds: req.user._id,
-    }).sort({ updatedAt: -1 });
+    })
+      .populate("participantIds", "name email role")
+      .populate("listingId", "title area rent")
+      .sort({ updatedAt: -1 });
+    console.log("[chat] GET conversations", {
+      userId: req.user._id,
+      count: conversations.length,
+    });
     return res.json({ conversations });
   } catch (error) {
     return res
@@ -32,19 +40,36 @@ conversationRouter.post("/", protect, async (req, res) => {
       listingId = null,
     } = req.body || {};
 
-    const participantSet = new Set([
-      String(req.user._id),
-      ...participantIds.filter(Boolean).map(String),
-    ]);
+    const participantSet = new Set([String(req.user._id)]);
+    let listingOwnerId = null;
 
     if (listingId) {
       const listing = await Listing.findById(listingId).select("ownerId title rent");
-      if (listing?.ownerId) {
+      if (!listing) {
+        return res.status(404).json({ message: "Listing not found." });
+      }
+      listingOwnerId = listing.ownerId;
+      if (listing.ownerId) {
         participantSet.add(String(listing.ownerId));
       }
     }
 
-    const uniqueParticipants = Array.from(participantSet);
+    // Always add any explicitly passed participantIds too (e.g. when Owner messages a Student)
+    for (const id of Array.isArray(participantIds) ? participantIds : []) {
+      if (mongoose.Types.ObjectId.isValid(id)) {
+        participantSet.add(String(id));
+      }
+    }
+
+    const uniqueParticipants = Array.from(participantSet)
+      .filter((id) => mongoose.Types.ObjectId.isValid(id))
+      .map((id) => new mongoose.Types.ObjectId(id));
+
+    if (type === "owner" && uniqueParticipants.length < 2) {
+      return res.status(400).json({
+        message: "Owner conversation requires both student and owner IDs.",
+      });
+    }
 
     const query = {
       type,
@@ -64,6 +89,11 @@ conversationRouter.post("/", protect, async (req, res) => {
         listingId: listingId || null,
       });
     }
+
+    console.log("[chat] POST conversation", {
+      participantIds: conversation.participantIds,
+      listingOwnerId,
+    });
 
     return res.status(201).json({ conversation });
   } catch (error) {
