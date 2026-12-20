@@ -1,18 +1,30 @@
-import { useEffect, type MouseEvent } from "react";
+import { useEffect, useMemo, type MouseEvent } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { ClassicNavbar } from "@/components/uibrik/classic-navbar/classic-navbar";
+import { useUser } from "@/context/UserContext";
 
-const NAV_LINKS = ["Flats / PGs", "Roommates", "Community"] as const;
+const BASE_NAV_LINKS = ["Flats / PGs", "Roommates", "Community"] as const;
+const OWNER_NAV_LINKS = [
+  "Flats / PGs",
+  "Roommates",
+  "Community",
+  "Owner Dashboard",
+] as const;
 
 const LINK_TO_PATH: Record<string, string> = {
   "Flats / PGs": "/listings",
   Roommates: "/matches",
   Community: "/chat",
+  "Owner Dashboard": "/owner/dashboard",
 };
 
 function resolveCurrentLabel(pathname: string): string {
-  if (pathname === "/listings" || pathname.startsWith("/listings/")) return "Flats / PGs";
-  if (pathname === "/matches" || pathname.startsWith("/matches/")) return "Roommates";
+  if (pathname === "/owner/dashboard" || pathname.startsWith("/owner/"))
+    return "Owner Dashboard";
+  if (pathname === "/listings" || pathname.startsWith("/listings/"))
+    return "Flats / PGs";
+  if (pathname === "/matches" || pathname.startsWith("/matches/"))
+    return "Roommates";
   if (pathname === "/chat" || pathname.startsWith("/chat/")) return "Community";
   return "";
 }
@@ -29,6 +41,12 @@ function RoomSyncMark() {
 export function AppNavbar() {
   const { pathname } = useLocation();
   const navigate = useNavigate();
+  const { user } = useUser();
+
+  const navLinks = useMemo(
+    () => (user?.role === "owner" ? OWNER_NAV_LINKS : BASE_NAV_LINKS),
+    [user?.role],
+  );
 
   // Close the upstream mobile menu sheet cleanly if open when the route changes (e.g., via CTAs or logo).
   useEffect(() => {
@@ -72,7 +90,7 @@ export function AppNavbar() {
         ctas="two"
         brand="RoomSync"
         logo={<RoomSyncMark />}
-        links={NAV_LINKS}
+        links={navLinks}
         primaryLabel="Get started"
         primaryHref="/onboarding"
         secondaryLabel="Sign in"

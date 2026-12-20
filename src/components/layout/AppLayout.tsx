@@ -7,6 +7,7 @@ const ROUTE_TITLES: Record<string, string> = {
   "/onboarding": "Onboarding — RoomSync",
   "/matches": "Roommates — RoomSync",
   "/listings": "Flats / PGs — RoomSync",
+  "/owner/dashboard": "Owner Dashboard — RoomSync",
   "/chat": "Community — RoomSync",
   "/auth": "Sign in — RoomSync",
 };

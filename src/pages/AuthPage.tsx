@@ -124,7 +124,7 @@ export function AuthPage() {
     });
 
     if (isOwner) {
-      navigate("/listings");
+      navigate("/owner/dashboard");
     } else if (mode === "signup") {
       navigate("/onboarding");
     } else {
