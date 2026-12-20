@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, Navigate, useNavigate } from "react-router-dom";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import {
   ArrowRight,
@@ -81,35 +81,7 @@ export function OwnerDashboardPage() {
   }, []);
 
   if (!user.isLoggedIn || user.role !== "owner") {
-    return (
-      <div className="mx-auto flex max-w-lg flex-col items-center justify-center rounded-2xl border border-[#E2E8E5] bg-white px-8 py-16 text-center">
-        <span className="inline-flex size-12 items-center justify-center rounded-2xl bg-[#FFF7ED] text-[#F97316]">
-          <Building2 className="size-6" aria-hidden />
-        </span>
-        <h1 className="mt-5 font-display text-2xl font-bold tracking-tight text-[#111827]">
-          Property Owner access required
-        </h1>
-        <p className="mt-2 text-sm leading-relaxed text-[#4B5563]">
-          Sign in or create a Property Owner account to publish new PGs and flats
-          and manage your listings.
-        </p>
-        <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
-          <Link
-            to="/auth"
-            className="inline-flex min-h-11 items-center gap-2 rounded-full bg-[#F97316] px-6 text-sm font-semibold text-white transition-opacity hover:opacity-95"
-          >
-            <span>Sign in as Owner</span>
-            <ArrowRight className="size-4" aria-hidden />
-          </Link>
-          <Link
-            to="/listings"
-            className="inline-flex min-h-11 items-center rounded-full border border-[#E2E8E5] bg-white px-5 text-sm font-medium text-[#111827] hover:bg-[#FAFCFB]"
-          >
-            Browse Listings
-          </Link>
-        </div>
-      </div>
-    );
+    return <Navigate to="/auth" replace />;
   }
 
   const toggleAmenity = (item: string) => {
@@ -440,10 +412,6 @@ export function OwnerDashboardPage() {
                   >
                     Publish New Property
                   </h2>
-                  <p className="text-xs text-[#4B5563]">
-                    Matches the RoomSync listing schema for instant display on
-                    /listings and /listings/:id.
-                  </p>
                 </div>
                 <button
                   type="button"

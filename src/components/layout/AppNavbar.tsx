@@ -41,12 +41,20 @@ function RoomSyncMark() {
 export function AppNavbar() {
   const { pathname } = useLocation();
   const navigate = useNavigate();
-  const { user } = useUser();
+  const { user, logout } = useUser();
 
   const navLinks = useMemo(
-    () => (user?.role === "owner" ? OWNER_NAV_LINKS : BASE_NAV_LINKS),
-    [user?.role],
+    () =>
+      user?.isLoggedIn && user?.role === "owner"
+        ? OWNER_NAV_LINKS
+        : BASE_NAV_LINKS,
+    [user?.isLoggedIn, user?.role],
   );
+
+  const handleLogout = () => {
+    logout();
+    navigate("/");
+  };
 
   // Close the upstream mobile menu sheet cleanly if open when the route changes (e.g., via CTAs or logo).
   useEffect(() => {
@@ -95,6 +103,23 @@ export function AppNavbar() {
         primaryHref="/onboarding"
         secondaryLabel="Sign in"
         secondaryHref="/auth"
+        renderCtas={
+          user?.isLoggedIn
+            ? (stacked) => (
+                <button
+                  type="button"
+                  onClick={handleLogout}
+                  className={
+                    stacked
+                      ? "h-11 w-full cursor-pointer rounded-full border border-[#E2E8E5] px-4 py-2 text-sm font-semibold text-[#111827] transition hover:bg-[#F3F4F6]"
+                      : "cursor-pointer rounded-full border border-[#E2E8E5] px-4 py-2 text-sm font-semibold text-[#111827] transition hover:bg-[#F3F4F6]"
+                  }
+                >
+                  Logout
+                </button>
+              )
+            : undefined
+        }
         current={resolveCurrentLabel(pathname)}
         onNavigate={(label) => {
           const target = LINK_TO_PATH[label];

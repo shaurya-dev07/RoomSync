@@ -94,7 +94,11 @@ export function UserProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     try {
-      window.localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(user));
+      if (user.isLoggedIn) {
+        window.localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(user));
+      } else {
+        window.localStorage.removeItem(USER_STORAGE_KEY);
+      }
     } catch {
       // Ignore storage quota or privacy-mode errors.
     }
@@ -120,6 +124,11 @@ export function UserProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const logout = useCallback(() => {
+    try {
+      window.localStorage.removeItem(USER_STORAGE_KEY);
+    } catch {
+      // Ignore storage errors.
+    }
     setUserState(DEFAULT_USER);
   }, []);
 

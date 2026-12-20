@@ -36,6 +36,7 @@ export type NavbarProps = {
   secondaryHref?: string;
   /** Label of the current page's link. */
   current?: string;
+  renderCtas?: (stacked: boolean) => ReactNode;
   className?: string;
 };
 
@@ -223,6 +224,7 @@ export function ClassicNavbar({
   hideOnScroll: _hideOnScroll = true,
   maxWidth = 1120,
   onNavigate,
+  renderCtas,
   className,
 }: ClassicNavbarProps) {
   const reduce = useReducedMotion();
@@ -283,7 +285,7 @@ export function ClassicNavbar({
                   ))}
                 </ul>
               }
-              ctas={<Ctas {...cta} />}
+              ctas={renderCtas ? renderCtas(false) : <Ctas {...cta} />}
               menu={<MenuToggle open={menu.open} onToggle={menu.toggle} controls={menu.id} />}
             />
           </nav>
@@ -334,7 +336,7 @@ export function ClassicNavbar({
                 transition={{ duration: 0.45, ease: EASE_OUT, delay: reduce ? 0 : 0.2 + items.length * 0.05 }}
                 className="mt-auto"
               >
-                <Ctas {...cta} stacked />
+                {renderCtas ? renderCtas(true) : <Ctas {...cta} stacked />}
               </motion.div>
             )}
           </motion.div>
