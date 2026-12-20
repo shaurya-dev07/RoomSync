@@ -1,0 +1,168 @@
+@import "tailwindcss";
+
+:root {
+  color-scheme: light;
+
+  /* RoomSync editorial palette */
+  --roomsync-bg: #FAFCFB;
+  --roomsync-surface: #FFFFFF;
+  --roomsync-border: #E2E8E5;
+  --roomsync-text-primary: #111827;
+  --roomsync-text-secondary: #4B5563;
+  --roomsync-forest: #059669;
+  --roomsync-forest-hover: #047857;
+  --roomsync-terracotta: #F97316;
+  --roomsync-terracotta-soft: #FFF7ED;
+  --roomsync-muted-surface: #F3F6F4;
+
+  /* shadcn design tokens */
+  --radius: 0.75rem;
+  --background: #FAFCFB;
+  --foreground: #111827;
+  --card: #FFFFFF;
+  --card-foreground: #111827;
+  --popover: #FFFFFF;
+  --popover-foreground: #111827;
+  --primary: #059669;
+  --primary-foreground: #FFFFFF;
+  --secondary: #F3F6F4;
+  --secondary-foreground: #111827;
+  --muted: #F3F6F4;
+  --muted-foreground: #4B5563;
+  --accent: #F97316;
+  --accent-foreground: #FFFFFF;
+  --destructive: #B42318;
+  --destructive-foreground: #FFFFFF;
+  --border: #E2E8E5;
+  --input: #E2E8E5;
+  --ring: #059669;
+}
+
+@theme inline {
+  /* Color tokens */
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+
+  /* Named RoomSync brand aliases */
+  --color-forest: var(--roomsync-forest);
+  --color-forest-hover: var(--roomsync-forest-hover);
+  --color-terracotta: var(--roomsync-terracotta);
+  --color-terracotta-soft: var(--roomsync-terracotta-soft);
+  --color-ink: var(--roomsync-text-primary);
+  --color-ink-muted: var(--roomsync-text-secondary);
+  --color-paper: var(--roomsync-bg);
+  --color-hairline: var(--roomsync-border);
+
+  /* Typography */
+  --font-sans: "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-display: "Plus Jakarta Sans", "Inter", system-ui, -apple-system, sans-serif;
+
+  /* Radii */
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+}
+
+@layer base {
+  * {
+    border-color: var(--border);
+  }
+
+  html {
+    background-color: var(--background);
+    color: var(--foreground);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    scroll-behavior: smooth;
+  }
+
+  body {
+    margin: 0;
+    min-block-size: 100dvh;
+    background-color: var(--background);
+    color: var(--foreground);
+    font-family: var(--font-sans);
+    line-height: 1.5;
+    text-align: start;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4,
+  h5,
+  h6 {
+    font-family: var(--font-display);
+    letter-spacing: -0.025em;
+    line-height: 1.15;
+    color: var(--foreground);
+    text-wrap: balance;
+  }
+
+  p {
+    text-wrap: pretty;
+  }
+}
+
+/* Tabular lining numerals for rent prices, deposits, and compatibility % */
+@layer utilities {
+  .tabular-nums {
+    --tw-numeric-figure: lining-nums;
+    --tw-numeric-spacing: tabular-nums;
+    font-variant-numeric: tabular-nums lining-nums;
+    font-feature-settings: "tnum" 1, "lnum" 1;
+  }
+}
+
+/* Editorial card surface with 1px hairline border */
+@utility card-surface {
+  background-color: var(--card);
+  border: 1px solid var(--border);
+}
+
+/* Accessible skip link */
+.skip-link {
+  position: fixed;
+  inset-block-start: 0.75rem;
+  inset-inline-start: 0.75rem;
+  z-index: 60;
+  transform: translateY(-200%);
+  border-radius: 9999px;
+  background-color: var(--primary);
+  color: var(--primary-foreground);
+  padding: 0.5rem 1rem;
+  font-size: 0.875rem;
+  font-weight: 500;
+  transition: transform 150ms ease;
+}
+
+.skip-link:focus-visible {
+  transform: translateY(0);
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+}
