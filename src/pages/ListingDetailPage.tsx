@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import {
   BedDouble,
@@ -22,6 +22,7 @@ import {
   Wifi,
   Wind,
   Calendar,
+  X,
 } from "lucide-react";
 import { apiClient } from "@/api/client";
 import { useUser } from "@/context/UserContext";
@@ -76,7 +77,7 @@ const AMENITY_TILES = [
 export function ListingDetailPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
-  const { openOrCreateConversation } = useUser();
+  const { user, openOrCreateConversation } = useUser();
 
   const [listing, setListing] = useState<Listing | null>(() => {
     const fallback = loadAllListings().find((item) => item.id === id) ?? null;
@@ -117,6 +118,14 @@ export function ListingDetailPage() {
   const [activeTab, setActiveTab] = useState<DetailTab>("overview");
   const [shortlistedIds, setShortlistedIds] = useState<string[]>(loadShortlist);
   const [actionToast, setActionToast] = useState<string | null>(null);
+  const [inquiryModal, setInquiryModal] = useState<"visit" | "callback" | null>(
+    null,
+  );
+  const [inquiryDate, setInquiryDate] = useState("");
+  const [inquiryPhone, setInquiryPhone] = useState(user.phone || "");
+  const [inquiryNote, setInquiryNote] = useState("");
+  const [inquiryBusy, setInquiryBusy] = useState(false);
+  const [interestedSent, setInterestedSent] = useState(false);
 
   useEffect(() => {
     if (listing) {
@@ -135,6 +144,60 @@ export function ListingDetailPage() {
     window.setTimeout(() => {
       setActionToast((prev) => (prev === msg ? null : prev));
     }, 3000);
+  };
+
+  const isListingOwner = Boolean(
+    user.isLoggedIn &&
+      user.role === "owner" &&
+      listing?.ownerId &&
+      listing.ownerId === user.id,
+  );
+
+  const submitInquiry = async (
+    type: "interest" | "visit" | "callback",
+    extra?: { preferredDate?: string; studentPhone?: string; note?: string },
+  ) => {
+    if (!listing) return;
+    if (!user.isLoggedIn) {
+      navigate("/auth");
+      return;
+    }
+
+    setInquiryBusy(true);
+    try {
+      await apiClient.post("/inquiries", {
+        listingId: listing.id,
+        type,
+        preferredDate: extra?.preferredDate ?? "",
+        studentPhone: extra?.studentPhone ?? user.phone ?? "",
+        note: extra?.note ?? "",
+      });
+      if (type === "interest") {
+        setInterestedSent(true);
+        showToast("Marked as interested — owner notified!");
+      } else if (type === "visit") {
+        showToast("Visit scheduled — track status in Chat.");
+      } else {
+        showToast("Callback requested — owner will reach out shortly.");
+      }
+      setInquiryModal(null);
+      setInquiryDate("");
+      setInquiryNote("");
+    } catch {
+      showToast("Could not submit request. Please try again.");
+    } finally {
+      setInquiryBusy(false);
+    }
+  };
+
+  const handleInquiryFormSubmit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!inquiryModal) return;
+    void submitInquiry(inquiryModal, {
+      preferredDate: inquiryModal === "visit" ? inquiryDate : "",
+      studentPhone: inquiryModal === "callback" ? inquiryPhone : user.phone,
+      note: inquiryNote,
+    });
   };
 
   if (!listing) {
@@ -671,47 +734,83 @@ export function ListingDetailPage() {
             </div>
 
             {/* CTA Buttons */}
-            <div className="flex flex-col gap-2.5">
-              <button
-                type="button"
-                onClick={async () => {
-                  const conv = await openOrCreateConversation({
-                    type: "owner",
-                    listing: {
-                      id: listing.id,
-                      title: listing.title,
-                      rent: listing.rent,
-                      ownerName: listing.ownerName,
-                    },
-                  });
-                  navigate(`/chat?tab=messages&conv=${conv.id}`);
-                }}
-                className="inline-flex min-h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-full bg-[#059669] px-5 text-sm font-semibold text-white transition-colors hover:bg-[#047857]"
-              >
-                <MessageSquare className="size-4" aria-hidden />
-                <span>Chat with Owner</span>
-              </button>
-              <button
-                type="button"
-                onClick={() =>
-                  showToast("Callback requested — owner will reach out shortly.")
-                }
-                className="inline-flex min-h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-full border border-[#E2E8E5] bg-white px-5 text-sm font-semibold text-[#111827] transition-colors hover:border-[#059669]/40 hover:bg-[#ECFDF5]/40"
-              >
-                <Phone className="size-4 text-[#059669]" aria-hidden />
-                <span>Request Callback</span>
-              </button>
-              <button
-                type="button"
-                onClick={() =>
-                  showToast("Visit request sent — pick a slot in Chat.")
-                }
-                className="inline-flex min-h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-full border border-[#E2E8E5] bg-white px-5 text-sm font-semibold text-[#111827] transition-colors hover:border-[#059669]/40 hover:bg-[#ECFDF5]/40"
-              >
-                <Calendar className="size-4 text-[#059669]" aria-hidden />
-                <span>Schedule Visit</span>
-              </button>
-            </div>
+            {isListingOwner ? (
+              <div className="flex flex-col gap-2.5">
+                <div className="rounded-xl border border-[#FED7AA] bg-[#FFF7ED] px-3.5 py-2.5 text-xs font-medium text-[#9A3412]">
+                  You manage this property. Open the owner view to review leads
+                  and update beds.
+                </div>
+                <Link
+                  to={`/owner/properties/${listing.id}`}
+                  className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-full bg-[#059669] px-5 text-sm font-semibold text-white transition-colors hover:bg-[#047857]"
+                >
+                  Open Owner Management View
+                </Link>
+              </div>
+            ) : (
+              <div className="flex flex-col gap-2.5">
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const conv = await openOrCreateConversation({
+                      type: "owner",
+                      listing: {
+                        id: listing.id,
+                        title: listing.title,
+                        rent: listing.rent,
+                        ownerName: listing.ownerName,
+                      },
+                    });
+                    navigate(`/chat?tab=messages&conv=${conv.id}`);
+                  }}
+                  className="inline-flex min-h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-full bg-[#059669] px-5 text-sm font-semibold text-white transition-colors hover:bg-[#047857]"
+                >
+                  <MessageSquare className="size-4" aria-hidden />
+                  <span>Chat with Owner</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={inquiryBusy || interestedSent}
+                  onClick={() => void submitInquiry("interest")}
+                  className={`inline-flex min-h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-full border px-5 text-sm font-semibold transition-colors disabled:cursor-default ${
+                    interestedSent
+                      ? "border-[#A7F3D0] bg-[#ECFDF5] text-[#047857]"
+                      : "border-[#059669]/35 bg-[#ECFDF5]/60 text-[#047857] hover:bg-[#ECFDF5]"
+                  }`}
+                >
+                  <CheckCircle2 className="size-4" aria-hidden />
+                  <span>{interestedSent ? "Interest Sent" : "I'm Interested"}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!user.isLoggedIn) {
+                      navigate("/auth");
+                      return;
+                    }
+                    setInquiryModal("callback");
+                  }}
+                  className="inline-flex min-h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-full border border-[#E2E8E5] bg-white px-5 text-sm font-semibold text-[#111827] transition-colors hover:border-[#059669]/40 hover:bg-[#ECFDF5]/40"
+                >
+                  <Phone className="size-4 text-[#059669]" aria-hidden />
+                  <span>Request Callback</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!user.isLoggedIn) {
+                      navigate("/auth");
+                      return;
+                    }
+                    setInquiryModal("visit");
+                  }}
+                  className="inline-flex min-h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-full border border-[#E2E8E5] bg-white px-5 text-sm font-semibold text-[#111827] transition-colors hover:border-[#059669]/40 hover:bg-[#ECFDF5]/40"
+                >
+                  <Calendar className="size-4 text-[#059669]" aria-hidden />
+                  <span>Schedule a Visit</span>
+                </button>
+              </div>
+            )}
 
             <p className="text-center text-[11px] leading-relaxed text-[#6B7280]">
               Always verify documents and meet through RoomSync.
@@ -719,6 +818,114 @@ export function ListingDetailPage() {
           </div>
         </aside>
       </div>
+
+      {/* Visit / Callback Inquiry Modal */}
+      {inquiryModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+          <div
+            onClick={() => setInquiryModal(null)}
+            className="fixed inset-0 bg-[#111827]/45 backdrop-blur-[2px]"
+          />
+          <div
+            role="dialog"
+            aria-modal="true"
+            className="relative z-10 w-full max-w-md overflow-hidden rounded-2xl border border-[#E2E8E5] bg-white shadow-2xl"
+          >
+            <div className="flex items-center justify-between border-b border-[#E2E8E5] px-6 py-4">
+              <h2 className="font-display text-lg font-bold text-[#111827]">
+                {inquiryModal === "visit"
+                  ? "Schedule a Visit"
+                  : "Request Callback"}
+              </h2>
+              <button
+                type="button"
+                onClick={() => setInquiryModal(null)}
+                aria-label="Close modal"
+                className="flex size-8 cursor-pointer items-center justify-center rounded-full text-[#4B5563] hover:bg-[#F3F4F6]"
+              >
+                <X className="size-4" aria-hidden />
+              </button>
+            </div>
+            <form
+              onSubmit={handleInquiryFormSubmit}
+              className="flex flex-col gap-4 px-6 py-5"
+            >
+              {inquiryModal === "visit" ? (
+                <div>
+                  <label
+                    htmlFor="inq-date"
+                    className="mb-1 block text-xs font-semibold text-[#111827]"
+                  >
+                    Preferred Date
+                  </label>
+                  <input
+                    id="inq-date"
+                    type="date"
+                    required
+                    value={inquiryDate}
+                    onChange={(e) => setInquiryDate(e.target.value)}
+                    className="w-full rounded-xl border border-[#E2E8E5] px-3.5 py-2.5 text-sm focus:border-[#059669] focus:outline-none"
+                  />
+                </div>
+              ) : (
+                <div>
+                  <label
+                    htmlFor="inq-phone"
+                    className="mb-1 block text-xs font-semibold text-[#111827]"
+                  >
+                    Phone Number
+                  </label>
+                  <input
+                    id="inq-phone"
+                    type="tel"
+                    required
+                    value={inquiryPhone}
+                    onChange={(e) => setInquiryPhone(e.target.value)}
+                    placeholder="e.g. 9876543210"
+                    className="w-full rounded-xl border border-[#E2E8E5] px-3.5 py-2.5 text-sm focus:border-[#059669] focus:outline-none"
+                  />
+                </div>
+              )}
+              <div>
+                <label
+                  htmlFor="inq-note"
+                  className="mb-1 block text-xs font-semibold text-[#111827]"
+                >
+                  Note (optional)
+                </label>
+                <textarea
+                  id="inq-note"
+                  rows={3}
+                  value={inquiryNote}
+                  onChange={(e) => setInquiryNote(e.target.value)}
+                  placeholder="Share preferred timing or any quick question..."
+                  className="w-full resize-none rounded-xl border border-[#E2E8E5] px-3.5 py-2.5 text-sm focus:border-[#059669] focus:outline-none"
+                />
+              </div>
+              <div className="flex items-center justify-end gap-2.5 border-t border-[#E2E8E5] pt-4">
+                <button
+                  type="button"
+                  onClick={() => setInquiryModal(null)}
+                  className="cursor-pointer rounded-full border border-[#E2E8E5] bg-white px-5 py-2 text-sm font-medium text-[#111827] hover:bg-[#F3F4F6]"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={inquiryBusy}
+                  className="cursor-pointer rounded-full bg-[#059669] px-6 py-2 text-sm font-semibold text-white hover:bg-[#047857] disabled:opacity-60"
+                >
+                  {inquiryBusy
+                    ? "Sending..."
+                    : inquiryModal === "visit"
+                      ? "Confirm Visit Request"
+                      : "Send Request"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

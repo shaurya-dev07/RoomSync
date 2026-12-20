@@ -10,6 +10,7 @@ const preferenceRoutes = require("./routes/preferenceRoutes");
 const listingRoutes = require("./routes/listingRoutes");
 const { conversationRouter, messageRouter } = require("./routes/chatRoutes");
 const communityRoutes = require("./routes/communityRoutes");
+const inquiryRoutes = require("./routes/inquiryRoutes");
 
 dotenv.config();
 connectDB();
@@ -38,6 +39,7 @@ app.use("/api/listings", listingRoutes);
 app.use("/api/conversations", conversationRouter);
 app.use("/api/messages", messageRouter);
 app.use("/api/community", communityRoutes);
+app.use("/api/inquiries", inquiryRoutes);
 
 const server = http.createServer(app);
 
@@ -49,17 +51,23 @@ const io = new Server(server, {
   },
 });
 
+app.set("io", io);
+
 io.on("connection", (socket) => {
   console.log(`Socket connected: ${socket.id}`);
 
   socket.on("join_conversation", (conversationId) => {
     if (!conversationId) return;
-    socket.join(String(conversationId));
+    const room = String(conversationId);
+    socket.join(room);
+    console.log(`Socket ${socket.id} joined conversation: ${room}`);
   });
 
   socket.on("send_message", (message) => {
     if (!message || !message.conversationId) return;
-    io.to(String(message.conversationId)).emit("receive_message", message);
+    const room = String(message.conversationId);
+    console.log(`Socket ${socket.id} send_message to room: ${room}`);
+    socket.to(room).emit("receive_message", message);
   });
 
   socket.on("disconnect", () => {

@@ -1,5 +1,6 @@
 const express = require("express");
 const Conversation = require("../models/Conversation");
+const Listing = require("../models/Listing");
 const Message = require("../models/Message");
 const { protect } = require("../middleware/auth");
 
@@ -31,9 +32,19 @@ conversationRouter.post("/", protect, async (req, res) => {
       listingId = null,
     } = req.body || {};
 
-    const uniqueParticipants = Array.from(
-      new Set([String(req.user._id), ...participantIds.map(String)]),
-    );
+    const participantSet = new Set([
+      String(req.user._id),
+      ...participantIds.filter(Boolean).map(String),
+    ]);
+
+    if (listingId) {
+      const listing = await Listing.findById(listingId).select("ownerId title rent");
+      if (listing?.ownerId) {
+        participantSet.add(String(listing.ownerId));
+      }
+    }
+
+    const uniqueParticipants = Array.from(participantSet);
 
     const query = {
       type,
@@ -102,6 +113,11 @@ messageRouter.post("/:conversationId", protect, async (req, res) => {
 
     conversation.updatedAt = new Date();
     await conversation.save();
+
+    const io = req.app.get("io");
+    if (io) {
+      io.to(String(conversation._id)).emit("receive_message", message);
+    }
 
     return res.status(201).json({ message });
   } catch (error) {

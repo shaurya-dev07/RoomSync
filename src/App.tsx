@@ -10,6 +10,7 @@ import { MatchesPage } from "@/pages/MatchesPage";
 import { NotFoundPage } from "@/pages/NotFoundPage";
 import { OnboardingPage } from "@/pages/OnboardingPage";
 import { OwnerDashboardPage } from "@/pages/OwnerDashboardPage";
+import { OwnerPropertyManagePage } from "@/pages/OwnerPropertyManagePage";
 
 export function App() {
   return (
@@ -23,6 +24,10 @@ export function App() {
             <Route path="listings" element={<ListingsPage />} />
             <Route path="listings/:id" element={<ListingDetailPage />} />
             <Route path="owner/dashboard" element={<OwnerDashboardPage />} />
+            <Route
+              path="owner/properties/:id"
+              element={<OwnerPropertyManagePage />}
+            />
             <Route path="chat" element={<ChatPage initialTab="messages" />} />
             <Route
               path="community"

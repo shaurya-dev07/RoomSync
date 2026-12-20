@@ -10,24 +10,19 @@ const STUDENT_NAV_LINKS = [
   "Messages",
   "Community",
 ] as const;
-const OWNER_NAV_LINKS = [
-  "Flats / PGs",
-  "Messages",
-  "Community",
-  "Owner Dashboard",
-] as const;
+const OWNER_NAV_LINKS = ["Dashboard", "Messages"] as const;
 
 const LINK_TO_PATH: Record<string, string> = {
   "Flats / PGs": "/listings",
   Roommates: "/matches",
-  Messages: "/chat",
+  Messages: "/chat?tab=messages",
   Community: "/community",
-  "Owner Dashboard": "/owner/dashboard",
+  Dashboard: "/owner/dashboard",
 };
 
 function resolveCurrentLabel(pathname: string): string {
   if (pathname === "/owner/dashboard" || pathname.startsWith("/owner/"))
-    return "Owner Dashboard";
+    return "Dashboard";
   if (pathname === "/listings" || pathname.startsWith("/listings/"))
     return "Flats / PGs";
   if (pathname === "/matches" || pathname.startsWith("/matches/"))

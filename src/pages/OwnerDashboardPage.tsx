@@ -347,7 +347,7 @@ export function OwnerDashboardPage() {
                 className="flex flex-col justify-between gap-4 rounded-2xl border border-[#E2E8E5] bg-white p-4 transition-colors hover:border-[#059669]/40 sm:flex-row sm:items-center"
               >
                 <Link
-                  to={`/listings/${item.id}`}
+                  to={`/owner/properties/${item.id}`}
                   className="flex min-w-0 flex-1 items-center gap-4"
                 >
                   <img
@@ -393,10 +393,10 @@ export function OwnerDashboardPage() {
 
                 <div className="flex shrink-0 items-center gap-2">
                   <Link
-                    to={`/listings/${item.id}`}
+                    to={`/owner/properties/${item.id}`}
                     className="inline-flex items-center gap-1 rounded-full border border-[#E2E8E5] bg-[#FAFCFB] px-4 py-2 text-xs font-semibold text-[#111827] transition-colors hover:border-[#059669]/40 hover:bg-[#ECFDF5]"
                   >
-                    <span>View</span>
+                    <span>Manage</span>
                     <ArrowRight className="size-3.5" aria-hidden />
                   </Link>
                   <button

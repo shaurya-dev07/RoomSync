@@ -29,6 +29,7 @@ export interface Listing {
   houseRules: string[];
   image: string;
   images?: string[];
+  ownerId?: string;
   ownerName: string;
   description: string;
   bedsTotal?: number;
@@ -176,6 +177,7 @@ export interface ApiListingDoc {
     gateTiming?: string;
   };
   images?: string[];
+  ownerId?: string;
   ownerName?: string;
   verified?: boolean;
 }
@@ -218,6 +220,7 @@ export function normalizeApiListing(doc: ApiListingDoc): Listing {
     ],
     image: imgs[0] ?? FALLBACK_GALLERY_IMAGES[0],
     images: imgs,
+    ownerId: doc.ownerId ? String(doc.ownerId) : undefined,
     ownerName: doc.ownerName || "Verified Owner",
     description: doc.description || "",
     bedsTotal: doc.totalBeds ?? 6,

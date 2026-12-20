@@ -73,10 +73,11 @@ export function ChatPage({
     user.name || (isOwner ? "Property Owner" : "Student");
   const currentSenderRole: UserRole = isOwner ? "owner" : "student";
 
-  // Top tab state synced with ?tab= and route default
+  // Top tab state synced with ?tab= and route default (owners always see Messages only)
   const tabParam = searchParams.get("tab");
-  const activeTab: ChatTab =
-    tabParam === "community"
+  const activeTab: ChatTab = isOwner
+    ? "messages"
+    : tabParam === "community"
       ? "community"
       : tabParam === "messages"
         ? "messages"
@@ -88,12 +89,16 @@ export function ChatPage({
     setSearchParams(params, { replace: true });
   };
 
-  // Messages state
-  const [conversations, setConversations] =
-    useState<Conversation[]>(loadConversations);
-  const [messages, setMessages] = useState<ChatMessage[]>(loadMessages);
+  // Messages state (never seed mock conversations/messages for Property Owners)
+  const [conversations, setConversations] = useState<Conversation[]>(() =>
+    isOwner ? [] : loadConversations(),
+  );
+  const [messages, setMessages] = useState<ChatMessage[]>(() =>
+    isOwner ? [] : loadMessages(),
+  );
   const [selectedConvId, setSelectedConvId] = useState<string>(() => {
     const paramConv = searchParams.get("conv");
+    if (isOwner) return paramConv ?? "";
     const loaded = loadConversations();
     if (paramConv && loaded.some((c) => c.id === paramConv)) return paramConv;
     return loaded[0]?.id ?? "";
@@ -105,6 +110,7 @@ export function ChatPage({
   const [composerText, setComposerText] = useState("");
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const socketRef = useRef<Socket | null>(null);
+  const activeConvIdRef = useRef<string>("");
 
   // Connect Socket.IO on mount, disconnect cleanly on unmount
   useEffect(() => {
@@ -113,6 +119,12 @@ export function ChatPage({
       transports: ["websocket", "polling"],
     });
     socketRef.current = socket;
+
+    const handleConnect = () => {
+      if (activeConvIdRef.current) {
+        socket.emit("join_conversation", String(activeConvIdRef.current));
+      }
+    };
 
     const handleReceiveMessage = (rawMsg: ApiMessageDoc) => {
       if (!rawMsg || !rawMsg.conversationId) return;
@@ -130,9 +142,11 @@ export function ChatPage({
       );
     };
 
+    socket.on("connect", handleConnect);
     socket.on("receive_message", handleReceiveMessage);
 
     return () => {
+      socket.off("connect", handleConnect);
       socket.off("receive_message", handleReceiveMessage);
       socket.disconnect();
       socketRef.current = null;
@@ -159,8 +173,23 @@ export function ChatPage({
         const docs = Array.isArray(res.data?.conversations)
           ? (res.data.conversations as ApiConversationDoc[])
           : [];
+        const normalized = docs.map(normalizeApiConversation);
+        if (isOwner) {
+          // Owners ONLY ever see real MongoDB conversations (no mock/seed fallback).
+          setConversations(normalized);
+          const paramConv = searchParams.get("conv");
+          if (paramConv && normalized.some((c) => c.id === paramConv)) {
+            setSelectedConvId(paramConv);
+          } else if (normalized.length > 0) {
+            if (!selectedConvId || !normalized.some((c) => c.id === selectedConvId)) {
+              setSelectedConvId(normalized[0].id);
+            }
+          } else {
+            setSelectedConvId("");
+          }
+          return;
+        }
         if (docs.length > 0) {
-          const normalized = docs.map(normalizeApiConversation);
           setConversations(normalized);
           const paramConv = searchParams.get("conv");
           if (paramConv && normalized.some((c) => c.id === paramConv)) {
@@ -174,7 +203,11 @@ export function ChatPage({
         }
       })
       .catch(() => {
-        // Keep cached/seed conversations if API is unreachable
+        if (cancelled) return;
+        if (isOwner) {
+          setConversations([]);
+          setSelectedConvId("");
+        }
       });
 
     return () => {
@@ -217,9 +250,10 @@ export function ChatPage({
   // Join active socket room and fetch messages from API
   useEffect(() => {
     const convId = activeConversation?.id;
+    activeConvIdRef.current = convId ?? "";
     if (!convId) return;
 
-    socketRef.current?.emit("join_conversation", convId);
+    socketRef.current?.emit("join_conversation", String(convId));
 
     if (!user.isLoggedIn || !isMongoObjectId(convId)) return;
 
@@ -247,12 +281,16 @@ export function ChatPage({
   }, [activeConversation?.id, user.isLoggedIn]);
 
   useEffect(() => {
-    saveConversations(conversations);
-  }, [conversations]);
+    if (!isOwner) {
+      saveConversations(conversations);
+    }
+  }, [conversations, isOwner]);
 
   useEffect(() => {
-    saveMessages(messages);
-  }, [messages]);
+    if (!isOwner) {
+      saveMessages(messages);
+    }
+  }, [messages, isOwner]);
 
   // Community state
   const [posts, setPosts] = useState<CommunityPost[]>(loadCommunityPosts);
@@ -558,42 +596,53 @@ export function ChatPage({
 
   return (
     <div className="flex w-full flex-col gap-5">
-      {/* Top Segmented Pill Switcher */}
+      {/* Top Header / Segmented Pill Switcher */}
       <div className="flex flex-col items-start justify-between gap-4 sm:flex-row sm:items-center">
-        <div
-          role="tablist"
-          aria-label="Chat and Community switcher"
-          className="inline-flex items-center gap-1 rounded-full border border-[#E2E8E5] bg-white p-1"
-        >
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === "messages"}
-            onClick={() => setActiveTab("messages")}
-            className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full px-4 py-2 text-xs font-semibold transition-colors ${
-              activeTab === "messages"
-                ? "bg-[#059669] text-white"
-                : "text-[#4B5563] hover:text-[#111827]"
-            }`}
+        {isOwner ? (
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-[0.12em] text-[#059669]">
+              Owner Inbox
+            </p>
+            <h1 className="font-display text-2xl font-bold tracking-tight text-[#111827]">
+              Student Inquiries
+            </h1>
+          </div>
+        ) : (
+          <div
+            role="tablist"
+            aria-label="Chat and Community switcher"
+            className="inline-flex items-center gap-1 rounded-full border border-[#E2E8E5] bg-white p-1"
           >
-            <MessageSquare className="size-3.5" aria-hidden />
-            <span>Messages</span>
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === "community"}
-            onClick={() => setActiveTab("community")}
-            className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full px-4 py-2 text-xs font-semibold transition-colors ${
-              activeTab === "community"
-                ? "bg-[#059669] text-white"
-                : "text-[#4B5563] hover:text-[#111827]"
-            }`}
-          >
-            <Users className="size-3.5" aria-hidden />
-            <span>Campus Community</span>
-          </button>
-        </div>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === "messages"}
+              onClick={() => setActiveTab("messages")}
+              className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full px-4 py-2 text-xs font-semibold transition-colors ${
+                activeTab === "messages"
+                  ? "bg-[#059669] text-white"
+                  : "text-[#4B5563] hover:text-[#111827]"
+              }`}
+            >
+              <MessageSquare className="size-3.5" aria-hidden />
+              <span>Messages</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === "community"}
+              onClick={() => setActiveTab("community")}
+              className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full px-4 py-2 text-xs font-semibold transition-colors ${
+                activeTab === "community"
+                  ? "bg-[#059669] text-white"
+                  : "text-[#4B5563] hover:text-[#111827]"
+              }`}
+            >
+              <Users className="size-3.5" aria-hidden />
+              <span>Campus Community</span>
+            </button>
+          </div>
+        )}
 
         {activeTab === "community" && (
           <button
