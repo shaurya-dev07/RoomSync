@@ -4,9 +4,15 @@ import { ClassicNavbar } from "@/components/uibrik/classic-navbar/classic-navbar
 import { useUser } from "@/context/UserContext";
 
 const BASE_NAV_LINKS = ["Flats / PGs", "Roommates", "Community"] as const;
-const OWNER_NAV_LINKS = [
+const STUDENT_NAV_LINKS = [
   "Flats / PGs",
   "Roommates",
+  "Messages",
+  "Community",
+] as const;
+const OWNER_NAV_LINKS = [
+  "Flats / PGs",
+  "Messages",
   "Community",
   "Owner Dashboard",
 ] as const;
@@ -14,7 +20,8 @@ const OWNER_NAV_LINKS = [
 const LINK_TO_PATH: Record<string, string> = {
   "Flats / PGs": "/listings",
   Roommates: "/matches",
-  Community: "/chat",
+  Messages: "/chat",
+  Community: "/community",
   "Owner Dashboard": "/owner/dashboard",
 };
 
@@ -25,7 +32,9 @@ function resolveCurrentLabel(pathname: string): string {
     return "Flats / PGs";
   if (pathname === "/matches" || pathname.startsWith("/matches/"))
     return "Roommates";
-  if (pathname === "/chat" || pathname.startsWith("/chat/")) return "Community";
+  if (pathname === "/community" || pathname.startsWith("/community/"))
+    return "Community";
+  if (pathname === "/chat" || pathname.startsWith("/chat/")) return "Messages";
   return "";
 }
 
@@ -43,13 +52,11 @@ export function AppNavbar() {
   const navigate = useNavigate();
   const { user, logout } = useUser();
 
-  const navLinks = useMemo(
-    () =>
-      user?.isLoggedIn && user?.role === "owner"
-        ? OWNER_NAV_LINKS
-        : BASE_NAV_LINKS,
-    [user?.isLoggedIn, user?.role],
-  );
+  const navLinks = useMemo(() => {
+    if (user?.isLoggedIn && user?.role === "owner") return OWNER_NAV_LINKS;
+    if (user?.isLoggedIn && user?.role === "student") return STUDENT_NAV_LINKS;
+    return BASE_NAV_LINKS;
+  }, [user?.isLoggedIn, user?.role]);
 
   const handleLogout = () => {
     logout();

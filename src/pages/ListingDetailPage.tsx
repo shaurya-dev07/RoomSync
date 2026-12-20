@@ -23,6 +23,7 @@ import {
   Wind,
   Calendar,
 } from "lucide-react";
+import { useUser } from "@/context/UserContext";
 import {
   COLLEGES_ONLY,
   FALLBACK_GALLERY_IMAGES,
@@ -71,6 +72,7 @@ const AMENITY_TILES = [
 export function ListingDetailPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
+  const { openOrCreateConversation } = useUser();
 
   const allListings = useMemo(() => loadAllListings(), []);
   const listing = useMemo(
@@ -642,7 +644,18 @@ export function ListingDetailPage() {
             <div className="flex flex-col gap-2.5">
               <button
                 type="button"
-                onClick={() => navigate("/chat")}
+                onClick={() => {
+                  const conv = openOrCreateConversation({
+                    type: "owner",
+                    listing: {
+                      id: listing.id,
+                      title: listing.title,
+                      rent: listing.rent,
+                      ownerName: listing.ownerName,
+                    },
+                  });
+                  navigate(`/chat?tab=messages&conv=${conv.id}`);
+                }}
                 className="inline-flex min-h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-full bg-[#059669] px-5 text-sm font-semibold text-white transition-colors hover:bg-[#047857]"
               >
                 <MessageSquare className="size-4" aria-hidden />

@@ -8,7 +8,8 @@ const ROUTE_TITLES: Record<string, string> = {
   "/matches": "Roommates — RoomSync",
   "/listings": "Flats / PGs — RoomSync",
   "/owner/dashboard": "Owner Dashboard — RoomSync",
-  "/chat": "Community — RoomSync",
+  "/chat": "Messages — RoomSync",
+  "/community": "Community — RoomSync",
   "/auth": "Sign in — RoomSync",
 };
 

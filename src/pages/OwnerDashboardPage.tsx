@@ -8,6 +8,7 @@ import {
   Check,
   CheckCircle2,
   MapPin,
+  MessageSquare,
   Plus,
   ShieldCheck,
   Trash2,
@@ -220,14 +221,23 @@ export function OwnerDashboardPage() {
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={() => setIsFormOpen(true)}
-          className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-full bg-[#059669] px-6 text-sm font-semibold text-white shadow-sm shadow-[#059669]/20 transition-colors hover:bg-[#047857] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#059669]"
-        >
-          <Plus className="size-4" aria-hidden />
-          <span>Publish New Property</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <Link
+            to="/chat?tab=messages"
+            className="inline-flex min-h-11 items-center gap-2 rounded-full border border-[#E2E8E5] bg-white px-5 text-sm font-semibold text-[#111827] transition-colors hover:border-[#059669]/40 hover:bg-[#ECFDF5]"
+          >
+            <MessageSquare className="size-4 text-[#059669]" aria-hidden />
+            <span>Messages</span>
+          </Link>
+          <button
+            type="button"
+            onClick={() => setIsFormOpen(true)}
+            className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-full bg-[#059669] px-6 text-sm font-semibold text-white shadow-sm shadow-[#059669]/20 transition-colors hover:bg-[#047857] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#059669]"
+          >
+            <Plus className="size-4" aria-hidden />
+            <span>Publish New Property</span>
+          </button>
+        </div>
       </header>
 
       {/* Summary Stats */}

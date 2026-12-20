@@ -7,6 +7,11 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import {
+  openOrCreateConversationInStorage,
+  type Conversation,
+  type OpenConversationInput,
+} from "@/data/chat";
 
 export type UserRole = "student" | "owner";
 
@@ -123,6 +128,7 @@ interface UserContextValue {
   registerUser: (newUser: RegisterInput) => AuthResult;
   loginUser: (credentials: LoginInput) => AuthResult;
   logout: () => void;
+  openOrCreateConversation: (input: OpenConversationInput) => Conversation;
   setPreferences: (next: UserPreferences) => void;
   updatePreferences: (patch: Partial<UserPreferences>) => void;
 }
@@ -286,6 +292,14 @@ export function UserProvider({ children }: { children: ReactNode }) {
     setUserState(DEFAULT_USER);
   }, []);
 
+  const openOrCreateConversation = useCallback(
+    (input: OpenConversationInput): Conversation => {
+      const currentUserId = user.email ? `user-${user.email}` : "current-user";
+      return openOrCreateConversationInStorage(input, currentUserId);
+    },
+    [user.email],
+  );
+
   const setPreferences = useCallback((next: UserPreferences) => {
     setPreferencesState(next);
   }, []);
@@ -304,6 +318,7 @@ export function UserProvider({ children }: { children: ReactNode }) {
       registerUser,
       loginUser,
       logout,
+      openOrCreateConversation,
       setPreferences,
       updatePreferences,
     }),
@@ -316,6 +331,7 @@ export function UserProvider({ children }: { children: ReactNode }) {
       registerUser,
       loginUser,
       logout,
+      openOrCreateConversation,
       setPreferences,
       updatePreferences,
     ],

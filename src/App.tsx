@@ -23,7 +23,11 @@ export function App() {
             <Route path="listings" element={<ListingsPage />} />
             <Route path="listings/:id" element={<ListingDetailPage />} />
             <Route path="owner/dashboard" element={<OwnerDashboardPage />} />
-            <Route path="chat" element={<ChatPage />} />
+            <Route path="chat" element={<ChatPage initialTab="messages" />} />
+            <Route
+              path="community"
+              element={<ChatPage initialTab="community" />}
+            />
             <Route path="auth" element={<AuthPage />} />
             <Route path="*" element={<NotFoundPage />} />
           </Route>
