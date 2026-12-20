@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { ArrowLeft, ArrowRight, Check } from "lucide-react";
+import { apiClient } from "@/api/client";
 import { useUser, type UserPreferences } from "@/context/UserContext";
 
 const TOTAL_STEPS = 4;
@@ -78,11 +79,12 @@ function OptionPill({
 export function OnboardingPage() {
   const navigate = useNavigate();
   const prefersReducedMotion = useReducedMotion();
-  const { preferences, setPreferences } = useUser();
+  const { user, preferences, setPreferences } = useUser();
 
   const [step, setStep] = useState(1);
   const [direction, setDirection] = useState(1);
   const [draft, setDraft] = useState<UserPreferences>(preferences);
+  const [isSaving, setIsSaving] = useState(false);
 
   const updateDraft = <K extends keyof UserPreferences>(
     key: K,
@@ -100,13 +102,24 @@ export function OnboardingPage() {
     setStep((prev) => Math.max(1, prev - 1));
   };
 
-  const handleNext = () => {
+  const handleNext = async () => {
     if (step < TOTAL_STEPS) {
       setDirection(1);
       setStep((prev) => prev + 1);
       return;
     }
+
     setPreferences(draft);
+    if (user.isLoggedIn) {
+      setIsSaving(true);
+      try {
+        await apiClient.put("/preferences/me", draft);
+      } catch {
+        // Keep local preference draft even if backend is temporarily unreachable.
+      } finally {
+        setIsSaving(false);
+      }
+    }
     navigate("/matches");
   };
 
@@ -420,10 +433,17 @@ export function OnboardingPage() {
 
           <button
             type="button"
+            disabled={isSaving}
             onClick={handleNext}
-            className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-full bg-[#059669] px-6 text-sm font-semibold text-white shadow-sm shadow-[#059669]/20 transition-colors hover:bg-[#047857] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#059669]"
+            className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-full bg-[#059669] px-6 text-sm font-semibold text-white shadow-sm shadow-[#059669]/20 transition-colors hover:bg-[#047857] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#059669] disabled:cursor-not-allowed disabled:opacity-60"
           >
-            <span>{step === TOTAL_STEPS ? "See My Matches" : "Continue"}</span>
+            <span>
+              {step === TOTAL_STEPS
+                ? isSaving
+                  ? "Saving..."
+                  : "See My Matches"
+                : "Continue"}
+            </span>
             <ArrowRight className="size-4" aria-hidden />
           </button>
         </div>

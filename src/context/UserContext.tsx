@@ -7,8 +7,12 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import axios from "axios";
+import { apiClient, TOKEN_STORAGE_KEY } from "@/api/client";
 import {
+  normalizeApiConversation,
   openOrCreateConversationInStorage,
+  type ApiConversationDoc,
   type Conversation,
   type OpenConversationInput,
 } from "@/data/chat";
@@ -16,22 +20,15 @@ import {
 export type UserRole = "student" | "owner";
 
 export interface UserProfile {
+  id?: string;
+  _id?: string;
   name: string;
   email: string;
   college: string;
   phone: string;
   role: UserRole;
+  verified?: boolean;
   isLoggedIn: boolean;
-}
-
-export interface RegisteredAccount {
-  id: string;
-  name: string;
-  email: string;
-  password: string;
-  role: UserRole;
-  college: string;
-  phone: string;
 }
 
 export interface RegisterInput {
@@ -90,45 +87,53 @@ export const DEFAULT_PREFERENCES: UserPreferences = {
   bio: "",
 };
 
-const USER_STORAGE_KEY = "roomsync_user";
-const ACCOUNTS_STORAGE_KEY = "roomsync_accounts";
 const PREFERENCES_STORAGE_KEY = "roomsync_preferences";
 
-function readStorage<T>(key: string, fallback: T): T {
-  if (typeof window === "undefined") return fallback;
+function readPreferences(): UserPreferences {
+  if (typeof window === "undefined") return DEFAULT_PREFERENCES;
   try {
-    const raw = window.localStorage.getItem(key);
-    if (!raw) return fallback;
-    const parsed = JSON.parse(raw) as Partial<T>;
-    if (!parsed || typeof parsed !== "object") return fallback;
-    return { ...fallback, ...parsed };
+    const raw = window.localStorage.getItem(PREFERENCES_STORAGE_KEY);
+    if (!raw) return DEFAULT_PREFERENCES;
+    const parsed = JSON.parse(raw) as Partial<UserPreferences>;
+    if (!parsed || typeof parsed !== "object") return DEFAULT_PREFERENCES;
+    return { ...DEFAULT_PREFERENCES, ...parsed };
   } catch {
-    return fallback;
+    return DEFAULT_PREFERENCES;
   }
 }
 
-function readAccounts(): RegisteredAccount[] {
-  if (typeof window === "undefined") return [];
-  try {
-    const raw = window.localStorage.getItem(ACCOUNTS_STORAGE_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? (parsed as RegisteredAccount[]) : [];
-  } catch {
-    return [];
+function toSessionUser(raw: Record<string, unknown>): UserProfile {
+  return {
+    id: String(raw.id || raw._id || ""),
+    _id: String(raw._id || raw.id || ""),
+    name: String(raw.name || ""),
+    email: String(raw.email || ""),
+    college: String(raw.college || ""),
+    phone: String(raw.phone || ""),
+    role: raw.role === "owner" ? "owner" : "student",
+    verified: Boolean(raw.verified),
+    isLoggedIn: true,
+  };
+}
+
+function extractApiError(error: unknown, fallback: string): string {
+  if (axios.isAxiosError(error)) {
+    const data = error.response?.data as { message?: string } | undefined;
+    if (data?.message) return data.message;
   }
+  return fallback;
 }
 
 interface UserContextValue {
   user: UserProfile;
-  registeredUsers: RegisteredAccount[];
+  isAuthLoading: boolean;
   preferences: UserPreferences;
   setUser: (next: UserProfile) => void;
   updateUser: (patch: Partial<UserProfile>) => void;
-  registerUser: (newUser: RegisterInput) => AuthResult;
-  loginUser: (credentials: LoginInput) => AuthResult;
+  registerUser: (newUser: RegisterInput) => Promise<AuthResult>;
+  loginUser: (credentials: LoginInput) => Promise<AuthResult>;
   logout: () => void;
-  openOrCreateConversation: (input: OpenConversationInput) => Conversation;
+  openOrCreateConversation: (input: OpenConversationInput) => Promise<Conversation>;
   setPreferences: (next: UserPreferences) => void;
   updatePreferences: (patch: Partial<UserPreferences>) => void;
 }
@@ -136,38 +141,51 @@ interface UserContextValue {
 const UserContext = createContext<UserContextValue | null>(null);
 
 export function UserProvider({ children }: { children: ReactNode }) {
-  const [user, setUserState] = useState<UserProfile>(() =>
-    readStorage<UserProfile>(USER_STORAGE_KEY, DEFAULT_USER),
-  );
-  const [registeredUsers, setRegisteredUsers] = useState<RegisteredAccount[]>(
-    readAccounts,
-  );
-  const [preferences, setPreferencesState] = useState<UserPreferences>(() =>
-    readStorage<UserPreferences>(PREFERENCES_STORAGE_KEY, DEFAULT_PREFERENCES),
-  );
+  const [user, setUserState] = useState<UserProfile>(DEFAULT_USER);
+  const [isAuthLoading, setIsAuthLoading] = useState<boolean>(() => {
+    if (typeof window === "undefined") return false;
+    return Boolean(window.localStorage.getItem(TOKEN_STORAGE_KEY));
+  });
+  const [preferences, setPreferencesState] =
+    useState<UserPreferences>(readPreferences);
 
+  // Restore session from JWT token on app load
   useEffect(() => {
-    try {
-      if (user.isLoggedIn) {
-        window.localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(user));
-      } else {
-        window.localStorage.removeItem(USER_STORAGE_KEY);
-      }
-    } catch {
-      // Ignore storage quota or privacy-mode errors.
+    const token =
+      typeof window !== "undefined"
+        ? window.localStorage.getItem(TOKEN_STORAGE_KEY)
+        : null;
+    if (!token) {
+      setIsAuthLoading(false);
+      return;
     }
-  }, [user]);
 
-  useEffect(() => {
-    try {
-      window.localStorage.setItem(
-        ACCOUNTS_STORAGE_KEY,
-        JSON.stringify(registeredUsers),
-      );
-    } catch {
-      // Ignore storage quota or privacy-mode errors.
-    }
-  }, [registeredUsers]);
+    let cancelled = false;
+    apiClient
+      .get("/auth/me")
+      .then((res) => {
+        if (cancelled) return;
+        const rawUser = res.data?.user;
+        if (rawUser) {
+          setUserState(toSessionUser(rawUser));
+        } else {
+          window.localStorage.removeItem(TOKEN_STORAGE_KEY);
+          setUserState(DEFAULT_USER);
+        }
+      })
+      .catch(() => {
+        if (cancelled) return;
+        window.localStorage.removeItem(TOKEN_STORAGE_KEY);
+        setUserState(DEFAULT_USER);
+      })
+      .finally(() => {
+        if (!cancelled) setIsAuthLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => {
     try {
@@ -189,103 +207,71 @@ export function UserProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const registerUser = useCallback(
-    (newUser: RegisterInput): AuthResult => {
-      const normalizedEmail = newUser.email.trim().toLowerCase();
-      const existing = registeredUsers.find(
-        (acc) => acc.email.trim().toLowerCase() === normalizedEmail,
-      );
+    async (newUser: RegisterInput): Promise<AuthResult> => {
+      try {
+        const res = await apiClient.post("/auth/register", {
+          name: newUser.name.trim(),
+          email: newUser.email.trim().toLowerCase(),
+          password: newUser.password,
+          role: newUser.role,
+          college: newUser.college?.trim() ?? "",
+          phone: newUser.phone?.trim() ?? "",
+        });
 
-      if (existing) {
+        const token = res.data?.token;
+        const rawUser = res.data?.user;
+        if (token) {
+          window.localStorage.setItem(TOKEN_STORAGE_KEY, token);
+        }
+        const sessionUser = toSessionUser(rawUser);
+        setUserState(sessionUser);
+        return { ok: true, user: sessionUser };
+      } catch (error) {
         return {
           ok: false,
-          error: "An account with this email already exists. Please sign in.",
+          error: extractApiError(
+            error,
+            "Registration failed. Please check your details and try again.",
+          ),
         };
       }
-
-      const account: RegisteredAccount = {
-        id: `acc-${Date.now()}`,
-        name: newUser.name.trim(),
-        email: normalizedEmail,
-        password: newUser.password,
-        role: newUser.role,
-        college: newUser.college?.trim() ?? "",
-        phone: newUser.phone?.trim() ?? "",
-      };
-
-      const nextAccounts = [...registeredUsers, account];
-      setRegisteredUsers(nextAccounts);
-      try {
-        window.localStorage.setItem(
-          ACCOUNTS_STORAGE_KEY,
-          JSON.stringify(nextAccounts),
-        );
-      } catch {
-        // Ignore storage errors.
-      }
-
-      const sessionUser: UserProfile = {
-        name: account.name,
-        email: account.email,
-        college: account.college,
-        phone: account.phone,
-        role: account.role,
-        isLoggedIn: true,
-      };
-      setUserState(sessionUser);
-
-      return { ok: true, user: sessionUser };
     },
-    [registeredUsers],
+    [],
   );
 
   const loginUser = useCallback(
-    ({ email, password, role }: LoginInput): AuthResult => {
-      const normalizedEmail = email.trim().toLowerCase();
-      const account = registeredUsers.find(
-        (acc) => acc.email.trim().toLowerCase() === normalizedEmail,
-      );
+    async ({ email, password, role }: LoginInput): Promise<AuthResult> => {
+      try {
+        const res = await apiClient.post("/auth/login", {
+          email: email.trim().toLowerCase(),
+          password,
+          role,
+        });
 
-      if (!account) {
+        const token = res.data?.token;
+        const rawUser = res.data?.user;
+        if (token) {
+          window.localStorage.setItem(TOKEN_STORAGE_KEY, token);
+        }
+        const sessionUser = toSessionUser(rawUser);
+        setUserState(sessionUser);
+        return { ok: true, user: sessionUser };
+      } catch (error) {
         return {
           ok: false,
-          error: "No account found with this email. Please sign up first.",
+          error: extractApiError(
+            error,
+            "Login failed. Please check your credentials and try again.",
+          ),
         };
       }
-
-      if (account.password !== password) {
-        return {
-          ok: false,
-          error: "Incorrect password. Please try again.",
-        };
-      }
-
-      if (account.role !== role) {
-        const registeredLabel =
-          account.role === "owner" ? "Property Owner" : "Student";
-        return {
-          ok: false,
-          error: `This email is registered as a ${registeredLabel}. Please switch tabs.`,
-        };
-      }
-
-      const sessionUser: UserProfile = {
-        name: account.name,
-        email: account.email,
-        college: account.college,
-        phone: account.phone,
-        role: account.role,
-        isLoggedIn: true,
-      };
-      setUserState(sessionUser);
-
-      return { ok: true, user: sessionUser };
     },
-    [registeredUsers],
+    [],
   );
 
   const logout = useCallback(() => {
     try {
-      window.localStorage.removeItem(USER_STORAGE_KEY);
+      window.localStorage.removeItem(TOKEN_STORAGE_KEY);
     } catch {
       // Ignore storage errors.
     }
@@ -293,11 +279,51 @@ export function UserProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const openOrCreateConversation = useCallback(
-    (input: OpenConversationInput): Conversation => {
-      const currentUserId = user.email ? `user-${user.email}` : "current-user";
+    async (input: OpenConversationInput): Promise<Conversation> => {
+      const currentUserId =
+        user.id || (user.email ? `user-${user.email}` : "current-user");
+
+      if (user.isLoggedIn) {
+        try {
+          const participantIds: string[] = [];
+          let title = "Conversation";
+          let subtitle = "";
+          let listingId: string | undefined;
+
+          if (input.type === "owner" && input.listing) {
+            title = input.listing.title;
+            subtitle = `${input.listing.title} • ₹${input.listing.rent.toLocaleString("en-IN")}/mo`;
+            if (/^[0-9a-fA-F]{24}$/.test(input.listing.id)) {
+              listingId = input.listing.id;
+            }
+          } else if (input.targetUser) {
+            title = input.targetUser.name;
+            subtitle = input.targetUser.subtitle ?? "Compatible Match";
+            if (/^[0-9a-fA-F]{24}$/.test(input.targetUser.id)) {
+              participantIds.push(input.targetUser.id);
+            }
+          }
+
+          const res = await apiClient.post("/conversations", {
+            type: input.type,
+            title,
+            subtitle,
+            participantIds,
+            listingId,
+          });
+          if (res.data?.conversation) {
+            return normalizeApiConversation(
+              res.data.conversation as ApiConversationDoc,
+            );
+          }
+        } catch {
+          // Fallback to localStorage conversation store if backend is unavailable.
+        }
+      }
+
       return openOrCreateConversationInStorage(input, currentUserId);
     },
-    [user.email],
+    [user.id, user.email, user.isLoggedIn],
   );
 
   const setPreferences = useCallback((next: UserPreferences) => {
@@ -311,7 +337,7 @@ export function UserProvider({ children }: { children: ReactNode }) {
   const value = useMemo<UserContextValue>(
     () => ({
       user,
-      registeredUsers,
+      isAuthLoading,
       preferences,
       setUser,
       updateUser,
@@ -324,7 +350,7 @@ export function UserProvider({ children }: { children: ReactNode }) {
     }),
     [
       user,
-      registeredUsers,
+      isAuthLoading,
       preferences,
       setUser,
       updateUser,

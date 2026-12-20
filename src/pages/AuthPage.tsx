@@ -39,6 +39,7 @@ export function AuthPage() {
 
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   const isOwner = role === "owner";
 
@@ -63,7 +64,7 @@ export function AuthPage() {
     );
   };
 
-  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
+  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setError(null);
     setNotice(null);
@@ -100,33 +101,38 @@ export function AuthPage() {
       return;
     }
 
-    if (mode === "signup") {
-      const res = registerUser({
-        name: trimmedName,
+    setIsSubmitting(true);
+    try {
+      if (mode === "signup") {
+        const res = await registerUser({
+          name: trimmedName,
+          email: trimmedEmail,
+          password,
+          role,
+          college: !isOwner ? trimmedCollege : "",
+          phone: isOwner ? trimmedPhone : "",
+        });
+        if (!res.ok) {
+          setError(res.error);
+          return;
+        }
+        navigate(isOwner ? "/owner/dashboard" : "/onboarding");
+        return;
+      }
+
+      const res = await loginUser({
         email: trimmedEmail,
         password,
         role,
-        college: !isOwner ? trimmedCollege : "",
-        phone: isOwner ? trimmedPhone : "",
       });
       if (!res.ok) {
         setError(res.error);
         return;
       }
-      navigate(isOwner ? "/owner/dashboard" : "/onboarding");
-      return;
+      navigate(isOwner ? "/owner/dashboard" : "/matches");
+    } finally {
+      setIsSubmitting(false);
     }
-
-    const res = loginUser({
-      email: trimmedEmail,
-      password,
-      role,
-    });
-    if (!res.ok) {
-      setError(res.error);
-      return;
-    }
-    navigate(isOwner ? "/owner/dashboard" : "/matches");
   };
 
   return (
@@ -466,7 +472,8 @@ export function AuthPage() {
 
               <button
                 type="submit"
-                className={`mt-1 inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-full py-3 text-sm font-semibold text-white transition hover:opacity-95 focus-visible:outline-2 focus-visible:outline-offset-2 ${
+                disabled={isSubmitting}
+                className={`mt-1 inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-full py-3 text-sm font-semibold text-white transition hover:opacity-95 focus-visible:outline-2 focus-visible:outline-offset-2 disabled:cursor-not-allowed disabled:opacity-60 ${
                   isOwner
                     ? "bg-gradient-to-r from-[#F97316] to-[#FB923C] focus-visible:outline-[#F97316]"
                     : "bg-gradient-to-r from-[#059669] to-[#10B981] focus-visible:outline-[#059669]"

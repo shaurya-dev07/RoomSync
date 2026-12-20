@@ -8,6 +8,7 @@ import {
   SlidersHorizontal,
   Users,
 } from "lucide-react";
+import { apiClient } from "@/api/client";
 import {
   COLLEGE_FILTERS,
   GENDER_FILTERS,
@@ -16,7 +17,9 @@ import {
   formatINR,
   loadAllListings,
   loadShortlist,
+  normalizeApiListing,
   saveShortlist,
+  type ApiListingDoc,
   type Listing,
   type ListingGender,
 } from "@/data/listings";
@@ -107,15 +110,46 @@ export function ListingsPage() {
   const [searchQuery, setSearchQuery] = useState("");
   const [sortBy, setSortBy] = useState<SortOption>("rent-asc");
 
-  // Re-sync listings if updated from Owner Dashboard in another tab
+  // Fetch listings from backend API whenever filters change
   useEffect(() => {
-    const handleStorage = () => {
-      setAllListings(loadAllListings());
-      setShortlistedIds(loadShortlist());
+    let cancelled = false;
+    const params: Record<string, string> = {};
+    if (genderFilter !== "All") params.gender = genderFilter;
+    if (collegeFilter !== "All Colleges") params.college = collegeFilter;
+    if (typeFilter !== "All") params.type = typeFilter;
+    if (occupancyFilter !== "Any") params.occupancy = occupancyFilter;
+    if (searchQuery.trim()) params.search = searchQuery.trim();
+    params.sort = sortBy === "rent-asc" ? "rent_asc" : "distance_asc";
+
+    apiClient
+      .get("/listings", { params })
+      .then((res) => {
+        if (cancelled) return;
+        const docs = Array.isArray(res.data?.listings)
+          ? (res.data.listings as ApiListingDoc[])
+          : null;
+        if (docs) {
+          setAllListings(docs.map(normalizeApiListing));
+        }
+      })
+      .catch(() => {
+        // Keep fallback local listings if backend is temporarily unreachable.
+        if (!cancelled) {
+          setAllListings(loadAllListings());
+        }
+      });
+
+    return () => {
+      cancelled = true;
     };
-    window.addEventListener("storage", handleStorage);
-    return () => window.removeEventListener("storage", handleStorage);
-  }, []);
+  }, [
+    genderFilter,
+    collegeFilter,
+    typeFilter,
+    occupancyFilter,
+    searchQuery,
+    sortBy,
+  ]);
 
   useEffect(() => {
     saveShortlist(shortlistedIds);

@@ -7,6 +7,7 @@ import {
 } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { io, type Socket } from "socket.io-client";
 import {
   ArrowBigUp,
   ChevronDown,
@@ -19,6 +20,7 @@ import {
   Users,
   X,
 } from "lucide-react";
+import { apiClient } from "@/api/client";
 import { useUser, type UserRole } from "@/context/UserContext";
 import { COLLEGES_ONLY, type ListingCollege } from "@/data/listings";
 import {
@@ -29,9 +31,15 @@ import {
   loadCommunityPosts,
   loadConversations,
   loadMessages,
+  normalizeApiCommunityPost,
+  normalizeApiConversation,
+  normalizeApiMessage,
   saveCommunityPosts,
   saveConversations,
   saveMessages,
+  type ApiCommunityPostDoc,
+  type ApiConversationDoc,
+  type ApiMessageDoc,
   type ChatMessage,
   type CommunityPost,
   type Conversation,
@@ -43,6 +51,11 @@ type OwnerInboxFilter = "all" | "owner";
 
 const EASE_OUT: [number, number, number, number] = [0.22, 1, 0.36, 1];
 const COMMUNITY_COLLEGES = ["All", ...COLLEGES_ONLY] as const;
+const SOCKET_URL = import.meta.env.VITE_SOCKET_URL || "http://localhost:5000";
+
+function isMongoObjectId(value: string): boolean {
+  return /^[0-9a-fA-F]{24}$/.test(value);
+}
 
 export function ChatPage({
   initialTab = "messages",
@@ -54,7 +67,8 @@ export function ChatPage({
   const { user } = useUser();
 
   const isOwner = user.isLoggedIn && user.role === "owner";
-  const currentSenderId = user.email ? `user-${user.email}` : "current-user";
+  const currentSenderId =
+    user.id || (user.email ? `user-${user.email}` : "current-user");
   const currentSenderName =
     user.name || (isOwner ? "Property Owner" : "Student");
   const currentSenderRole: UserRole = isOwner ? "owner" : "student";
@@ -90,44 +104,84 @@ export function ChatPage({
   const [ownerFilter, setOwnerFilter] = useState<OwnerInboxFilter>("all");
   const [composerText, setComposerText] = useState("");
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const socketRef = useRef<Socket | null>(null);
 
-  // Sync newly created conversations passed via ?conv=
+  // Connect Socket.IO on mount, disconnect cleanly on unmount
   useEffect(() => {
-    const loadedConvs = loadConversations();
-    setConversations(loadedConvs);
-    const paramConv = searchParams.get("conv");
-    if (paramConv && loadedConvs.some((c) => c.id === paramConv)) {
-      setSelectedConvId(paramConv);
-    } else if (!selectedConvId && loadedConvs[0]) {
-      setSelectedConvId(loadedConvs[0].id);
+    const socket = io(SOCKET_URL, {
+      withCredentials: true,
+      transports: ["websocket", "polling"],
+    });
+    socketRef.current = socket;
+
+    const handleReceiveMessage = (rawMsg: ApiMessageDoc) => {
+      if (!rawMsg || !rawMsg.conversationId) return;
+      const incoming = normalizeApiMessage(rawMsg);
+      setMessages((prev) => {
+        if (prev.some((m) => m.id === incoming.id)) return prev;
+        return [...prev, incoming];
+      });
+      setConversations((prev) =>
+        prev.map((c) =>
+          c.id === incoming.conversationId
+            ? { ...c, updatedAt: incoming.createdAt }
+            : c,
+        ),
+      );
+    };
+
+    socket.on("receive_message", handleReceiveMessage);
+
+    return () => {
+      socket.off("receive_message", handleReceiveMessage);
+      socket.disconnect();
+      socketRef.current = null;
+    };
+  }, []);
+
+  // Load conversations from backend API when logged in
+  useEffect(() => {
+    if (!user.isLoggedIn) {
+      const localConvs = loadConversations();
+      setConversations(localConvs);
+      const paramConv = searchParams.get("conv");
+      if (paramConv && localConvs.some((c) => c.id === paramConv)) {
+        setSelectedConvId(paramConv);
+      }
+      return;
     }
-  }, [searchParams, selectedConvId]);
 
-  useEffect(() => {
-    saveConversations(conversations);
-  }, [conversations]);
+    let cancelled = false;
+    apiClient
+      .get("/conversations")
+      .then((res) => {
+        if (cancelled) return;
+        const docs = Array.isArray(res.data?.conversations)
+          ? (res.data.conversations as ApiConversationDoc[])
+          : [];
+        if (docs.length > 0) {
+          const normalized = docs.map(normalizeApiConversation);
+          setConversations(normalized);
+          const paramConv = searchParams.get("conv");
+          if (paramConv && normalized.some((c) => c.id === paramConv)) {
+            setSelectedConvId(paramConv);
+          } else if (
+            !selectedConvId ||
+            !normalized.some((c) => c.id === selectedConvId)
+          ) {
+            setSelectedConvId(normalized[0].id);
+          }
+        }
+      })
+      .catch(() => {
+        // Keep cached/seed conversations if API is unreachable
+      });
 
-  useEffect(() => {
-    saveMessages(messages);
-  }, [messages]);
-
-  // Community state
-  const [posts, setPosts] = useState<CommunityPost[]>(loadCommunityPosts);
-  const [collegeFilter, setCollegeFilter] =
-    useState<(typeof COMMUNITY_COLLEGES)[number]>("All");
-  const [expandedPostIds, setExpandedPostIds] = useState<string[]>([
-    "post-abes-girls-pg",
-  ]);
-  const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
-  const [isAskOpen, setIsAskOpen] = useState(false);
-  const [askCollege, setAskCollege] = useState<ListingCollege>("ABES EC");
-  const [askTitle, setAskTitle] = useState("");
-  const [askBody, setAskBody] = useState("");
-  const [askError, setAskError] = useState<string | null>(null);
-
-  useEffect(() => {
-    saveCommunityPosts(posts);
-  }, [posts]);
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user.isLoggedIn, searchParams.get("conv")]);
 
   // Filtered conversations
   const filteredConversations = useMemo(() => {
@@ -160,6 +214,100 @@ export function ChatPage({
     [conversations, selectedConvId, filteredConversations],
   );
 
+  // Join active socket room and fetch messages from API
+  useEffect(() => {
+    const convId = activeConversation?.id;
+    if (!convId) return;
+
+    socketRef.current?.emit("join_conversation", convId);
+
+    if (!user.isLoggedIn || !isMongoObjectId(convId)) return;
+
+    let cancelled = false;
+    apiClient
+      .get(`/messages/${convId}`)
+      .then((res) => {
+        if (cancelled) return;
+        const docs = Array.isArray(res.data?.messages)
+          ? (res.data.messages as ApiMessageDoc[])
+          : [];
+        const normalized = docs.map(normalizeApiMessage);
+        setMessages((prev) => {
+          const others = prev.filter((m) => m.conversationId !== convId);
+          return [...others, ...normalized];
+        });
+      })
+      .catch(() => {
+        // Keep cached messages on fetch error
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [activeConversation?.id, user.isLoggedIn]);
+
+  useEffect(() => {
+    saveConversations(conversations);
+  }, [conversations]);
+
+  useEffect(() => {
+    saveMessages(messages);
+  }, [messages]);
+
+  // Community state
+  const [posts, setPosts] = useState<CommunityPost[]>(loadCommunityPosts);
+  const [collegeFilter, setCollegeFilter] =
+    useState<(typeof COMMUNITY_COLLEGES)[number]>("All");
+  const [expandedPostIds, setExpandedPostIds] = useState<string[]>([
+    "post-abes-girls-pg",
+  ]);
+  const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
+  const [isAskOpen, setIsAskOpen] = useState(false);
+  const [askCollege, setAskCollege] = useState<ListingCollege>("ABES EC");
+  const [askTitle, setAskTitle] = useState("");
+  const [askBody, setAskBody] = useState("");
+  const [askError, setAskError] = useState<string | null>(null);
+
+  // Load community posts from backend API whenever college filter changes
+  useEffect(() => {
+    let cancelled = false;
+    const params: Record<string, string> = {};
+    if (collegeFilter !== "All") {
+      params.college = collegeFilter;
+    }
+
+    apiClient
+      .get("/community", { params })
+      .then((res) => {
+        if (cancelled) return;
+        const docs = Array.isArray(res.data?.posts)
+          ? (res.data.posts as ApiCommunityPostDoc[])
+          : [];
+        if (docs.length > 0) {
+          const normalized = docs.map((d) =>
+            normalizeApiCommunityPost(d, currentSenderId),
+          );
+          setPosts(normalized);
+          setExpandedPostIds((prev) =>
+            prev.length === 0 && normalized[0] ? [normalized[0].id] : prev,
+          );
+        } else if (collegeFilter !== "All") {
+          setPosts([]);
+        }
+      })
+      .catch(() => {
+        // Keep cached/seed posts if backend is unavailable
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [collegeFilter, currentSenderId]);
+
+  useEffect(() => {
+    saveCommunityPosts(posts);
+  }, [posts]);
+
   const activeMessages = useMemo(
     () =>
       activeConversation
@@ -185,11 +333,39 @@ export function ChatPage({
     return thread[thread.length - 1];
   };
 
-  const sendMessageText = (text: string) => {
+  const sendMessageText = async (text: string) => {
     const trimmed = text.trim();
     if (!trimmed || !activeConversation) return;
-    const nowIso = new Date().toISOString();
+    setComposerText("");
 
+    if (user.isLoggedIn && isMongoObjectId(activeConversation.id)) {
+      try {
+        const res = await apiClient.post(
+          `/messages/${activeConversation.id}`,
+          { text: trimmed },
+        );
+        const savedDoc = res.data?.message as ApiMessageDoc | undefined;
+        if (savedDoc) {
+          const saved = normalizeApiMessage(savedDoc);
+          setMessages((prev) =>
+            prev.some((m) => m.id === saved.id) ? prev : [...prev, saved],
+          );
+          setConversations((prev) =>
+            prev.map((c) =>
+              c.id === activeConversation.id
+                ? { ...c, updatedAt: saved.createdAt }
+                : c,
+            ),
+          );
+          socketRef.current?.emit("send_message", savedDoc);
+          return;
+        }
+      } catch {
+        // Fall through to local message append if API fails
+      }
+    }
+
+    const nowIso = new Date().toISOString();
     const newMsg: ChatMessage = {
       id: `msg-${Date.now()}`,
       conversationId: activeConversation.id,
@@ -206,12 +382,12 @@ export function ChatPage({
         c.id === activeConversation.id ? { ...c, updatedAt: nowIso } : c,
       ),
     );
-    setComposerText("");
+    socketRef.current?.emit("send_message", newMsg);
   };
 
   const handleSendSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    sendMessageText(composerText);
+    void sendMessageText(composerText);
   };
 
   // Community actions
@@ -220,7 +396,26 @@ export function ChatPage({
     return posts.filter((p) => p.college === collegeFilter);
   }, [posts, collegeFilter]);
 
-  const toggleUpvote = (postId: string) => {
+  const toggleUpvote = async (postId: string) => {
+    if (user.isLoggedIn && isMongoObjectId(postId)) {
+      try {
+        const res = await apiClient.put(`/community/${postId}/upvote`);
+        const updatedDoc = res.data?.post as ApiCommunityPostDoc | undefined;
+        if (updatedDoc) {
+          const normalized = normalizeApiCommunityPost(
+            updatedDoc,
+            currentSenderId,
+          );
+          setPosts((prev) =>
+            prev.map((post) => (post.id === postId ? normalized : post)),
+          );
+          return;
+        }
+      } catch {
+        // Fall through to local toggle
+      }
+    }
+
     setPosts((prev) =>
       prev.map((post) => {
         if (post.id !== postId) return post;
@@ -242,13 +437,38 @@ export function ChatPage({
     );
   };
 
-  const handleReplySubmit = (
+  const handleReplySubmit = async (
     event: FormEvent<HTMLFormElement>,
     postId: string,
   ) => {
     event.preventDefault();
     const text = (replyDrafts[postId] ?? "").trim();
     if (!text) return;
+
+    if (user.isLoggedIn && isMongoObjectId(postId)) {
+      try {
+        const res = await apiClient.post(`/community/${postId}/reply`, {
+          text,
+        });
+        const updatedDoc = res.data?.post as ApiCommunityPostDoc | undefined;
+        if (updatedDoc) {
+          const normalized = normalizeApiCommunityPost(
+            updatedDoc,
+            currentSenderId,
+          );
+          setPosts((prev) =>
+            prev.map((post) => (post.id === postId ? normalized : post)),
+          );
+          setReplyDrafts((prev) => ({ ...prev, [postId]: "" }));
+          setExpandedPostIds((prev) =>
+            prev.includes(postId) ? prev : [...prev, postId],
+          );
+          return;
+        }
+      } catch {
+        // Fall through to local reply append
+      }
+    }
 
     const reply = {
       id: `rep-${Date.now()}`,
@@ -272,7 +492,7 @@ export function ChatPage({
     );
   };
 
-  const handleAskSubmit = (event: FormEvent<HTMLFormElement>) => {
+  const handleAskSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setAskError(null);
     const title = askTitle.trim();
@@ -284,6 +504,31 @@ export function ChatPage({
     if (!body) {
       setAskError("Please add a bit of detail so others can help.");
       return;
+    }
+
+    if (user.isLoggedIn) {
+      try {
+        const res = await apiClient.post("/community", {
+          college: askCollege,
+          question: title,
+          details: body,
+        });
+        const createdDoc = res.data?.post as ApiCommunityPostDoc | undefined;
+        if (createdDoc) {
+          const normalized = normalizeApiCommunityPost(
+            createdDoc,
+            currentSenderId,
+          );
+          setPosts((prev) => [normalized, ...prev]);
+          setExpandedPostIds((prev) => [normalized.id, ...prev]);
+          setAskTitle("");
+          setAskBody("");
+          setIsAskOpen(false);
+          return;
+        }
+      } catch {
+        // Fall through to local post creation
+      }
     }
 
     const newPost: CommunityPost = {
@@ -597,7 +842,7 @@ export function ChatPage({
                       <button
                         key={chip}
                         type="button"
-                        onClick={() => sendMessageText(chip)}
+                        onClick={() => void sendMessageText(chip)}
                         className="cursor-pointer rounded-full border border-[#E2E8E5] bg-[#FAFCFB] px-3 py-1.5 text-xs font-medium text-[#111827] transition-colors hover:border-[#059669]/50 hover:bg-[#ECFDF5] hover:text-[#047857]"
                       >
                         {chip}
@@ -724,7 +969,7 @@ export function ChatPage({
                     <div className="mt-4 flex flex-wrap items-center gap-2.5 border-t border-[#E2E8E5] pt-3.5">
                       <button
                         type="button"
-                        onClick={() => toggleUpvote(post.id)}
+                        onClick={() => void toggleUpvote(post.id)}
                         aria-pressed={!!post.upvotedByMe}
                         className={`tabular-nums inline-flex cursor-pointer items-center gap-1 rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors ${
                           post.upvotedByMe
@@ -794,7 +1039,7 @@ export function ChatPage({
                         )}
 
                         <form
-                          onSubmit={(e) => handleReplySubmit(e, post.id)}
+                          onSubmit={(e) => void handleReplySubmit(e, post.id)}
                           className="flex items-center gap-2"
                         >
                           <input

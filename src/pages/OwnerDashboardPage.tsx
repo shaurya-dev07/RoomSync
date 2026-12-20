@@ -14,14 +14,16 @@ import {
   Trash2,
   X,
 } from "lucide-react";
+import axios from "axios";
+import { apiClient } from "@/api/client";
 import { useUser } from "@/context/UserContext";
 import {
   AMENITY_OPTIONS,
   COLLEGES_ONLY,
   FALLBACK_GALLERY_IMAGES,
   formatINR,
-  loadCustomListings,
-  saveCustomListings,
+  normalizeApiListing,
+  type ApiListingDoc,
   type Listing,
   type ListingCollege,
   type ListingGender,
@@ -40,10 +42,10 @@ function getGenderBadgeClasses(gender: ListingGender): string {
 export function OwnerDashboardPage() {
   const navigate = useNavigate();
   const prefersReducedMotion = useReducedMotion();
-  const { user } = useUser();
+  const { user, isAuthLoading } = useUser();
 
-  const [publishedListings, setPublishedListings] =
-    useState<Listing[]>(loadCustomListings);
+  const [publishedListings, setPublishedListings] = useState<Listing[]>([]);
+  const [isPublishing, setIsPublishing] = useState(false);
   const [isFormOpen, setIsFormOpen] = useState(false);
 
   // Structured publish form state
@@ -81,6 +83,34 @@ export function OwnerDashboardPage() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
 
+  useEffect(() => {
+    if (!user.isLoggedIn || user.role !== "owner") return;
+    let cancelled = false;
+    apiClient
+      .get("/listings/owner/mine")
+      .then((res) => {
+        if (cancelled) return;
+        const docs = Array.isArray(res.data?.listings)
+          ? (res.data.listings as ApiListingDoc[])
+          : [];
+        setPublishedListings(docs.map(normalizeApiListing));
+      })
+      .catch(() => {
+        // Keep empty state on fetch error
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [user.isLoggedIn, user.role]);
+
+  if (isAuthLoading) {
+    return (
+      <div className="flex min-h-[240px] items-center justify-center text-sm text-[#4B5563]">
+        Checking account session...
+      </div>
+    );
+  }
+
   if (!user.isLoggedIn || user.role !== "owner") {
     return <Navigate to="/auth" replace />;
   }
@@ -114,7 +144,7 @@ export function OwnerDashboardPage() {
     setFormError(null);
   };
 
-  const handlePublish = (event: FormEvent<HTMLFormElement>) => {
+  const handlePublish = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setFormError(null);
 
@@ -148,54 +178,59 @@ export function OwnerDashboardPage() {
     const galleryImages =
       enteredPhotos.length > 0 ? enteredPhotos : FALLBACK_GALLERY_IMAGES;
 
-    const newListing: Listing = {
-      id: `owner-${Date.now()}`,
-      title: trimmedTitle,
-      description:
-        description.trim() ||
-        `Well-maintained student ${type.toLowerCase()} near ${college} with transparent rent and essential amenities.`,
-      type,
-      occupancy,
-      occupancyOptions: [occupancy],
-      bedsTotal: totalBedsNum,
-      bedsAvailable: availBedsNum,
-      locality: trimmedAddress.split(",")[0]?.trim() || trimmedAddress,
-      fullAddress: trimmedAddress,
-      college,
-      distanceKm: Number((Number.isFinite(distNum) ? distNum : 0.7).toFixed(1)),
-      rent: rentNum,
-      deposit: Number.isFinite(depositNum) ? depositNum : rentNum,
-      gender,
-      curfew: curfew.trim() || "10:00 PM",
-      visitors: visitors.trim() || "Lounge only",
-      gateTiming: gateTiming.trim() || "6:00 AM – 10:00 PM",
-      amenities: amenities.length > 0 ? amenities : ["WiFi"],
-      verified: true,
-      ownerName: user.name || "Verified Owner",
-      rating: 0,
-      reviewCount: 0,
-      houseRules: [
-        `Gender eligibility: ${gender}`,
-        `Curfew: ${curfew.trim() || "10:00 PM"}`,
-        `Visitors: ${visitors.trim() || "Lounge only"}`,
-        "Valid student ID required at move-in",
-      ],
-      image: galleryImages[0] ?? FALLBACK_GALLERY_IMAGES[0],
-      images: galleryImages,
-    };
+    setIsPublishing(true);
+    try {
+      const res = await apiClient.post("/listings", {
+        title: trimmedTitle,
+        description:
+          description.trim() ||
+          `Well-maintained student ${type.toLowerCase()} near ${college} with transparent rent and essential amenities.`,
+        type,
+        gender,
+        college,
+        area: trimmedAddress.split(",")[0]?.trim() || trimmedAddress,
+        address: trimmedAddress,
+        distanceFromCampus: Number(
+          (Number.isFinite(distNum) ? distNum : 0.7).toFixed(1),
+        ),
+        occupancy,
+        totalBeds: totalBedsNum,
+        availableBeds: availBedsNum,
+        rent: rentNum,
+        deposit: Number.isFinite(depositNum) ? depositNum : rentNum,
+        amenities: amenities.length > 0 ? amenities : ["WiFi"],
+        rules: {
+          curfew: curfew.trim() || "10:00 PM",
+          visitors: visitors.trim() || "Lounge only",
+          gateTiming: gateTiming.trim() || "6:00 AM – 10:00 PM",
+        },
+        images: galleryImages,
+      });
 
-    const next = [newListing, ...publishedListings];
-    setPublishedListings(next);
-    saveCustomListings(next);
-    setIsFormOpen(false);
-    resetForm();
-    navigate(`/listings/${newListing.id}`);
+      const created = normalizeApiListing(res.data.listing as ApiListingDoc);
+      setPublishedListings((prev) => [created, ...prev]);
+      setIsFormOpen(false);
+      resetForm();
+      navigate(`/listings/${created.id}`);
+    } catch (error) {
+      if (axios.isAxiosError(error)) {
+        const data = error.response?.data as { message?: string } | undefined;
+        setFormError(data?.message || "Failed to publish property.");
+      } else {
+        setFormError("Failed to publish property.");
+      }
+    } finally {
+      setIsPublishing(false);
+    }
   };
 
-  const handleDelete = (id: string) => {
-    const next = publishedListings.filter((item) => item.id !== id);
-    setPublishedListings(next);
-    saveCustomListings(next);
+  const handleDelete = async (id: string) => {
+    try {
+      await apiClient.delete(`/listings/${id}`);
+      setPublishedListings((prev) => prev.filter((item) => item.id !== id));
+    } catch {
+      // Ignore delete error gracefully
+    }
   };
 
   const totalBedsCount = publishedListings.reduce(
@@ -794,9 +829,10 @@ export function OwnerDashboardPage() {
                   </button>
                   <button
                     type="submit"
-                    className="cursor-pointer rounded-full bg-[#059669] px-6 py-2.5 text-sm font-semibold text-white hover:bg-[#047857]"
+                    disabled={isPublishing}
+                    className="cursor-pointer rounded-full bg-[#059669] px-6 py-2.5 text-sm font-semibold text-white hover:bg-[#047857] disabled:cursor-not-allowed disabled:opacity-60"
                   >
-                    Publish Property
+                    {isPublishing ? "Publishing..." : "Publish Property"}
                   </button>
                 </div>
               </form>

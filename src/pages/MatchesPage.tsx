@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import {
@@ -9,6 +9,7 @@ import {
   Sparkles,
   X,
 } from "lucide-react";
+import { apiClient } from "@/api/client";
 import { useUser } from "@/context/UserContext";
 import { getInitials } from "@/data/chat";
 
@@ -81,8 +82,9 @@ const EASE_OUT: [number, number, number, number] = [0.22, 1, 0.36, 1];
 export function MatchesPage() {
   const navigate = useNavigate();
   const prefersReducedMotion = useReducedMotion();
-  const { openOrCreateConversation } = useUser();
+  const { user, preferences, openOrCreateConversation } = useUser();
 
+  const [matches, setMatches] = useState<MatchProfile[]>(SAMPLE_MATCHES);
   const [likedIds, setLikedIds] = useState<string[]>([
     "student-ananya",
     "student-rohan",
@@ -91,8 +93,127 @@ export function MatchesPage() {
     null,
   );
 
-  const handleStartChat = (match: MatchProfile) => {
-    const conv = openOrCreateConversation({
+  useEffect(() => {
+    if (!user.isLoggedIn) {
+      setMatches(SAMPLE_MATCHES);
+      return;
+    }
+
+    let cancelled = false;
+    apiClient
+      .get("/preferences/matches")
+      .then((res) => {
+        if (cancelled) return;
+        const apiCandidates = Array.isArray(res.data?.matches)
+          ? res.data.matches
+          : [];
+
+        if (apiCandidates.length < 3) {
+          // Gracefully fall back to sample profiles when fewer than 3 real users exist.
+          const mappedReal: MatchProfile[] = apiCandidates.map(
+            (item: {
+              user?: { _id?: string; name?: string; college?: string };
+              preferences?: {
+                campusArea?: string;
+                city?: string;
+                budget?: number;
+                sleepSchedule?: string;
+                foodHabit?: string;
+                studyVibe?: string;
+                bio?: string;
+              } | null;
+            }) => {
+              const p = item.preferences;
+              let score = 72;
+              if (p?.sleepSchedule && p.sleepSchedule === preferences.sleepSchedule)
+                score += 8;
+              if (p?.foodHabit && p.foodHabit === preferences.foodHabit)
+                score += 8;
+              if (
+                p?.budget &&
+                Math.abs(p.budget - preferences.budget) <= 2000
+              )
+                score += 8;
+              const tags = [p?.sleepSchedule, p?.foodHabit, p?.studyVibe].filter(
+                Boolean,
+              ) as string[];
+              return {
+                id: String(item.user?._id || Math.random()),
+                name: item.user?.name || "Student",
+                college: item.user?.college || p?.city || "NCR Campus",
+                course: "Verified Student",
+                locality: p?.campusArea || p?.city || "Near Campus",
+                budget: p?.budget ?? 8000,
+                compatibility: Math.min(98, score),
+                tags: tags.length > 0 ? tags : ["Flexible"],
+                bio:
+                  p?.bio ||
+                  "Looking for a compatible student roommate near campus.",
+                mutual: true,
+              };
+            },
+          );
+          const mergedIds = new Set(mappedReal.map((m) => m.id));
+          setMatches([
+            ...mappedReal,
+            ...SAMPLE_MATCHES.filter((s) => !mergedIds.has(s.id)),
+          ]);
+          return;
+        }
+
+        const mapped: MatchProfile[] = apiCandidates.map(
+          (item: {
+            user?: { _id?: string; name?: string; college?: string };
+            preferences?: {
+              campusArea?: string;
+              city?: string;
+              budget?: number;
+              sleepSchedule?: string;
+              foodHabit?: string;
+              studyVibe?: string;
+              bio?: string;
+            } | null;
+          }) => {
+            const p = item.preferences;
+            let score = 72;
+            if (p?.sleepSchedule && p.sleepSchedule === preferences.sleepSchedule)
+              score += 8;
+            if (p?.foodHabit && p.foodHabit === preferences.foodHabit)
+              score += 8;
+            if (p?.budget && Math.abs(p.budget - preferences.budget) <= 2000)
+              score += 8;
+            const tags = [p?.sleepSchedule, p?.foodHabit, p?.studyVibe].filter(
+              Boolean,
+            ) as string[];
+            return {
+              id: String(item.user?._id || Math.random()),
+              name: item.user?.name || "Student",
+              college: item.user?.college || p?.city || "NCR Campus",
+              course: "Verified Student",
+              locality: p?.campusArea || p?.city || "Near Campus",
+              budget: p?.budget ?? 8000,
+              compatibility: Math.min(98, score),
+              tags: tags.length > 0 ? tags : ["Flexible"],
+              bio:
+                p?.bio ||
+                "Looking for a compatible student roommate near campus.",
+              mutual: true,
+            };
+          },
+        );
+        setMatches(mapped);
+      })
+      .catch(() => {
+        if (!cancelled) setMatches(SAMPLE_MATCHES);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [user.isLoggedIn, preferences.sleepSchedule, preferences.foodHabit, preferences.budget]);
+
+  const handleStartChat = async (match: MatchProfile) => {
+    const conv = await openOrCreateConversation({
       type: "match",
       targetUser: {
         id: match.id,
@@ -140,7 +261,7 @@ export function MatchesPage() {
         aria-label="Roommate matches"
         className="grid grid-cols-1 gap-6 md:grid-cols-2"
       >
-        {SAMPLE_MATCHES.map((match) => {
+        {matches.map((match) => {
           const isConnected = likedIds.includes(match.id);
           return (
             <article

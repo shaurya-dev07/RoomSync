@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import {
   BedDouble,
@@ -23,6 +23,7 @@ import {
   Wind,
   Calendar,
 } from "lucide-react";
+import { apiClient } from "@/api/client";
 import { useUser } from "@/context/UserContext";
 import {
   COLLEGES_ONLY,
@@ -32,7 +33,10 @@ import {
   getListingImages,
   loadAllListings,
   loadShortlist,
+  normalizeApiListing,
   saveShortlist,
+  type ApiListingDoc,
+  type Listing,
   type ListingCollege,
   type ListingGender,
 } from "@/data/listings";
@@ -74,11 +78,37 @@ export function ListingDetailPage() {
   const navigate = useNavigate();
   const { openOrCreateConversation } = useUser();
 
-  const allListings = useMemo(() => loadAllListings(), []);
-  const listing = useMemo(
-    () => allListings.find((item) => item.id === id) ?? null,
-    [allListings, id],
-  );
+  const [listing, setListing] = useState<Listing | null>(() => {
+    const fallback = loadAllListings().find((item) => item.id === id) ?? null;
+    return fallback;
+  });
+
+  useEffect(() => {
+    if (!id) {
+      setListing(null);
+      return;
+    }
+    let cancelled = false;
+    apiClient
+      .get(`/listings/${id}`)
+      .then((res) => {
+        if (cancelled) return;
+        const doc = res.data?.listing as ApiListingDoc | undefined;
+        if (doc) {
+          setListing(normalizeApiListing(doc));
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          const fallback =
+            loadAllListings().find((item) => item.id === id) ?? null;
+          setListing(fallback);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [id]);
 
   const [activeImageIdx, setActiveImageIdx] = useState(0);
   const [selectedCollege, setSelectedCollege] = useState<ListingCollege>(
@@ -644,8 +674,8 @@ export function ListingDetailPage() {
             <div className="flex flex-col gap-2.5">
               <button
                 type="button"
-                onClick={() => {
-                  const conv = openOrCreateConversation({
+                onClick={async () => {
+                  const conv = await openOrCreateConversation({
                     type: "owner",
                     listing: {
                       id: listing.id,

@@ -380,3 +380,114 @@ export function formatTimeLabel(iso: string): string {
   if (diffDay < 7) return `${diffDay}d ago`;
   return date.toLocaleDateString("en-IN", { day: "numeric", month: "short" });
 }
+
+export interface ApiConversationDoc {
+  _id?: string;
+  id?: string;
+  type: ConversationType;
+  title: string;
+  subtitle?: string;
+  participantIds?: Array<string | { _id?: string }>;
+  listingId?: string | { _id?: string } | null;
+  updatedAt?: string;
+}
+
+export interface ApiMessageDoc {
+  _id?: string;
+  id?: string;
+  conversationId: string;
+  senderId: string;
+  senderName: string;
+  senderRole: UserRole;
+  text: string;
+  createdAt?: string;
+}
+
+export interface ApiCommunityReplyDoc {
+  _id?: string;
+  id?: string;
+  authorId?: string;
+  authorName: string;
+  authorRole: UserRole;
+  text: string;
+  createdAt?: string;
+}
+
+export interface ApiCommunityPostDoc {
+  _id?: string;
+  id?: string;
+  college: ListingCollege;
+  question: string;
+  details?: string;
+  authorName: string;
+  authorRole: UserRole;
+  upvotes?: Array<string | { _id?: string }>;
+  createdAt?: string;
+  replies?: ApiCommunityReplyDoc[];
+}
+
+export function normalizeApiConversation(doc: ApiConversationDoc): Conversation {
+  const participants = Array.isArray(doc.participantIds)
+    ? doc.participantIds.map((p) => (typeof p === "string" ? p : String(p?._id || "")))
+    : [];
+  const listingId =
+    typeof doc.listingId === "string"
+      ? doc.listingId
+      : doc.listingId && typeof doc.listingId === "object"
+        ? String(doc.listingId._id || "")
+        : undefined;
+
+  return {
+    id: String(doc._id || doc.id || ""),
+    type: doc.type === "owner" ? "owner" : "match",
+    title: doc.title || "Conversation",
+    subtitle: doc.subtitle || "",
+    participantIds: participants,
+    listingId: listingId || undefined,
+    updatedAt: doc.updatedAt || new Date().toISOString(),
+  };
+}
+
+export function normalizeApiMessage(doc: ApiMessageDoc): ChatMessage {
+  return {
+    id: String(doc._id || doc.id || `msg-${Date.now()}`),
+    conversationId: String(doc.conversationId),
+    senderId: String(doc.senderId),
+    senderName: doc.senderName || "Member",
+    senderRole: doc.senderRole === "owner" ? "owner" : "student",
+    text: doc.text,
+    createdAt: doc.createdAt || new Date().toISOString(),
+  };
+}
+
+export function normalizeApiCommunityPost(
+  doc: ApiCommunityPostDoc,
+  currentUserId: string,
+): CommunityPost {
+  const postId = String(doc._id || doc.id || "");
+  const upvoteList = Array.isArray(doc.upvotes)
+    ? doc.upvotes.map((u) => (typeof u === "string" ? u : String(u?._id || "")))
+    : [];
+
+  return {
+    id: postId,
+    college: doc.college,
+    title: doc.question,
+    body: doc.details || "",
+    authorName: doc.authorName || "Member",
+    authorRole: doc.authorRole === "owner" ? "owner" : "student",
+    upvotes: upvoteList.length,
+    upvotedByMe: Boolean(currentUserId && upvoteList.includes(currentUserId)),
+    createdAt: doc.createdAt || new Date().toISOString(),
+    replies: Array.isArray(doc.replies)
+      ? doc.replies.map((r) => ({
+          id: String(r._id || r.id || `rep-${Date.now()}`),
+          postId,
+          senderName: r.authorName || "Member",
+          senderRole: r.authorRole === "owner" ? "owner" : "student",
+          text: r.text,
+          createdAt: r.createdAt || new Date().toISOString(),
+        }))
+      : [],
+  };
+}

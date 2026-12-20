@@ -154,6 +154,82 @@ export function formatINR(amount: number): string {
   return `₹${amount.toLocaleString("en-IN")}`;
 }
 
+export interface ApiListingDoc {
+  _id: string;
+  title: string;
+  description?: string;
+  type: ListingType;
+  gender: ListingGender;
+  college: string;
+  area?: string;
+  address?: string;
+  distanceFromCampus?: number;
+  occupancy?: string;
+  totalBeds?: number;
+  availableBeds?: number;
+  rent: number;
+  deposit?: number;
+  amenities?: string[];
+  rules?: {
+    curfew?: string;
+    visitors?: string;
+    gateTiming?: string;
+  };
+  images?: string[];
+  ownerName?: string;
+  verified?: boolean;
+}
+
+export function normalizeApiListing(doc: ApiListingDoc): Listing {
+  const occupancyStr = doc.occupancy || "Double";
+  const occOptions: OccupancyOption[] = (["Single", "Double", "Triple"] as const).filter((o) =>
+    occupancyStr.toLowerCase().includes(o.toLowerCase()),
+  );
+  const imgs =
+    Array.isArray(doc.images) && doc.images.filter(Boolean).length > 0
+      ? doc.images.filter(Boolean)
+      : FALLBACK_GALLERY_IMAGES;
+  const curfew = doc.rules?.curfew || "10:00 PM";
+  const visitors = doc.rules?.visitors || "Lounge only";
+  const gateTiming = doc.rules?.gateTiming || "6:00 AM – 10:00 PM";
+
+  return {
+    id: doc._id,
+    title: doc.title,
+    gender: doc.gender,
+    type: doc.type,
+    occupancy: occupancyStr,
+    occupancyOptions: occOptions.length > 0 ? occOptions : ["Double"],
+    rent: doc.rent,
+    deposit: doc.deposit ?? doc.rent,
+    locality: doc.area || doc.address || "",
+    fullAddress: doc.address || doc.area || "",
+    college: (COLLEGES_ONLY.includes(doc.college as ListingCollege)
+      ? doc.college
+      : "ABES EC") as ListingCollege,
+    distanceKm: Number(doc.distanceFromCampus ?? 0),
+    amenities: Array.isArray(doc.amenities) ? doc.amenities : [],
+    verified: Boolean(doc.verified),
+    houseRules: [
+      `Gender eligibility: ${doc.gender}`,
+      `Curfew: ${curfew}`,
+      `Visitors: ${visitors}`,
+      `Gate timing: ${gateTiming}`,
+    ],
+    image: imgs[0] ?? FALLBACK_GALLERY_IMAGES[0],
+    images: imgs,
+    ownerName: doc.ownerName || "Verified Owner",
+    description: doc.description || "",
+    bedsTotal: doc.totalBeds ?? 6,
+    bedsAvailable: doc.availableBeds ?? 2,
+    rating: 0,
+    reviewCount: 0,
+    curfew,
+    visitors,
+    gateTiming,
+  };
+}
+
 export function loadCustomListings(): Listing[] {
   if (typeof window === "undefined") return [];
   try {
