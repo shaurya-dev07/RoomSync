@@ -21,21 +21,10 @@ const EASE_OUT: [number, number, number, number] = [0.22, 1, 0.36, 1];
 const INPUT_CLASS =
   "w-full rounded-full border border-[#E2E8E5] bg-white px-5 py-3 text-sm text-[#111827] placeholder:text-[#9CA3AF] transition-colors focus:border-[#059669] focus:outline-none";
 
-function deriveNameFromEmail(email: string): string {
-  const local = email.split("@")[0] ?? "Member";
-  return local
-    .replace(/[._-]+/g, " ")
-    .trim()
-    .split(" ")
-    .filter(Boolean)
-    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
-    .join(" ");
-}
-
 export function AuthPage() {
   const navigate = useNavigate();
   const prefersReducedMotion = useReducedMotion();
-  const { user, setUser } = useUser();
+  const { user, registerUser, loginUser } = useUser();
 
   const [mode, setMode] = useState<AuthMode>("signin");
   const [role, setRole] = useState<UserRole>(user.role ?? "student");
@@ -111,25 +100,33 @@ export function AuthPage() {
       return;
     }
 
-    setUser({
-      name:
-        mode === "signup"
-          ? trimmedName
-          : user.name || deriveNameFromEmail(trimmedEmail),
-      email: trimmedEmail,
-      college: !isOwner ? trimmedCollege || user.college : "",
-      phone: isOwner ? trimmedPhone || user.phone : user.phone,
-      role,
-      isLoggedIn: true,
-    });
-
-    if (isOwner) {
-      navigate("/owner/dashboard");
-    } else if (mode === "signup") {
-      navigate("/onboarding");
-    } else {
-      navigate("/matches");
+    if (mode === "signup") {
+      const res = registerUser({
+        name: trimmedName,
+        email: trimmedEmail,
+        password,
+        role,
+        college: !isOwner ? trimmedCollege : "",
+        phone: isOwner ? trimmedPhone : "",
+      });
+      if (!res.ok) {
+        setError(res.error);
+        return;
+      }
+      navigate(isOwner ? "/owner/dashboard" : "/onboarding");
+      return;
     }
+
+    const res = loginUser({
+      email: trimmedEmail,
+      password,
+      role,
+    });
+    if (!res.ok) {
+      setError(res.error);
+      return;
+    }
+    navigate(isOwner ? "/owner/dashboard" : "/matches");
   };
 
   return (
@@ -452,7 +449,7 @@ export function AuthPage() {
               {error && (
                 <p
                   role="alert"
-                  className="rounded-xl border border-[#FECACA] bg-[#FEF2F2] px-4 py-2 text-xs font-medium text-[#B91C1C]"
+                  className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-sm text-rose-700"
                 >
                   {error}
                 </p>
