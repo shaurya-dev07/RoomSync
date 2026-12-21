@@ -110,6 +110,16 @@ export function OnboardingPage() {
     }
 
     setPreferences(draft);
+    if (typeof window !== "undefined") {
+      try {
+        const key = user.email
+          ? `roomsync_prefs_done_${user.email.toLowerCase()}`
+          : "roomsync_prefs_done";
+        window.localStorage.setItem(key, "true");
+      } catch {
+        // Ignore storage errors
+      }
+    }
     if (user.isLoggedIn) {
       setIsSaving(true);
       try {

@@ -65,6 +65,7 @@ export function ChatPage({
   const [searchParams, setSearchParams] = useSearchParams();
   const prefersReducedMotion = useReducedMotion();
   const { user } = useUser();
+  const [signedOutMessagesRequested, setSignedOutMessagesRequested] = useState(false);
 
   const isOwner = user.isLoggedIn && user.role === "owner";
   const currentSenderId =
@@ -75,7 +76,9 @@ export function ChatPage({
 
   // Top tab state synced with ?tab= and route default (owners always see Messages only)
   const tabParam = searchParams.get("tab");
-  const activeTab: ChatTab = isOwner
+  const activeTab: ChatTab = !user.isLoggedIn
+    ? signedOutMessagesRequested ? "messages" : "community"
+    : isOwner
     ? "messages"
     : tabParam === "community"
       ? "community"
@@ -84,6 +87,9 @@ export function ChatPage({
         : initialTab;
 
   const setActiveTab = (next: ChatTab) => {
+    if (!user.isLoggedIn) {
+      setSignedOutMessagesRequested(next === "messages");
+    }
     const params = new URLSearchParams(searchParams);
     params.set("tab", next);
     setSearchParams(params, { replace: true });
@@ -91,14 +97,14 @@ export function ChatPage({
 
   // Messages state (never seed mock conversations/messages for Property Owners)
   const [conversations, setConversations] = useState<Conversation[]>(() =>
-    isOwner ? [] : loadConversations(),
+    !user.isLoggedIn || isOwner ? [] : loadConversations(),
   );
   const [messages, setMessages] = useState<ChatMessage[]>(() =>
-    isOwner ? [] : loadMessages(),
+    !user.isLoggedIn || isOwner ? [] : loadMessages(),
   );
   const [selectedConvId, setSelectedConvId] = useState<string>(() => {
     const paramConv = searchParams.get("conv");
-    if (isOwner) return paramConv ?? "";
+    if (!user.isLoggedIn || isOwner) return "";
     const loaded = loadConversations();
     if (paramConv && loaded.some((c) => c.id === paramConv)) return paramConv;
     return loaded[0]?.id ?? "";
@@ -112,6 +118,15 @@ export function ChatPage({
   const socketRef = useRef<Socket | null>(null);
   const activeConvIdRef = useRef<string>("");
 
+  // Purge private chat data immediately when auth is absent or expires.
+  useEffect(() => {
+    if (user.isLoggedIn) return;
+    setConversations([]);
+    setSelectedConvId("");
+    setMessages([]);
+    activeConvIdRef.current = "";
+  }, [user.isLoggedIn]);
+
   // Connect Socket.IO on mount, disconnect cleanly on unmount
   useEffect(() => {
     const socket = io(SOCKET_URL, {
@@ -121,12 +136,13 @@ export function ChatPage({
     socketRef.current = socket;
 
     const handleConnect = () => {
-      if (activeConvIdRef.current) {
+      if (user.isLoggedIn && activeConvIdRef.current) {
         socket.emit("join_conversation", String(activeConvIdRef.current));
       }
     };
 
     const handleReceiveMessage = (rawMsg: ApiMessageDoc) => {
+      if (!user.isLoggedIn) return;
       if (!rawMsg || !rawMsg.conversationId) return;
       const incoming = normalizeApiMessage(rawMsg);
       setMessages((prev) => {
@@ -151,17 +167,14 @@ export function ChatPage({
       socket.disconnect();
       socketRef.current = null;
     };
-  }, []);
+  }, [user.isLoggedIn]);
 
   // Load conversations from backend API when logged in
   useEffect(() => {
     if (!user.isLoggedIn) {
-      const localConvs = loadConversations();
-      setConversations(localConvs);
-      const paramConv = searchParams.get("conv");
-      if (paramConv && localConvs.some((c) => c.id === paramConv)) {
-        setSelectedConvId(paramConv);
-      }
+      setConversations([]);
+      setSelectedConvId("");
+      setMessages([]);
       return;
     }
 
@@ -253,9 +266,9 @@ export function ChatPage({
     activeConvIdRef.current = convId ?? "";
     if (!convId) return;
 
+    if (!user.isLoggedIn) return;
     socketRef.current?.emit("join_conversation", String(convId));
-
-    if (!user.isLoggedIn || !isMongoObjectId(convId)) return;
+    if (!isMongoObjectId(convId)) return;
 
     let cancelled = false;
     apiClient
@@ -658,6 +671,15 @@ export function ChatPage({
 
       {/* MESSAGES VIEW (Two-Pane Inbox) */}
       {activeTab === "messages" && (
+        !user.isLoggedIn ? (
+          <div className="flex min-h-[540px] items-center justify-center rounded-2xl border border-[#E2E8E5] bg-white px-6 py-12 text-center">
+            <div className="max-w-md">
+              <h2 className="font-display text-xl font-bold text-[#111827]">Sign in to view your messages</h2>
+              <p className="mt-3 text-sm leading-relaxed text-[#6B7280]">Private conversations with roommates and property owners are only visible after you sign in.</p>
+              <Link to="/login" className="mt-6 inline-flex min-h-10 items-center justify-center rounded-full bg-[#059669] px-6 text-sm font-semibold text-white transition-colors hover:bg-[#047857]">Sign in</Link>
+            </div>
+          </div>
+        ) : (
         <div className="grid h-[calc(100vh-140px)] min-h-[540px] grid-cols-1 overflow-hidden rounded-2xl border border-[#E2E8E5] bg-white md:grid-cols-12">
           {/* Left Sidebar */}
           <aside className="flex flex-col border-b border-[#E2E8E5] md:col-span-4 md:border-b-0 md:border-r">
@@ -939,6 +961,7 @@ export function ChatPage({
             )}
           </section>
         </div>
+        )
       )}
 
       {/* CAMPUS COMMUNITY VIEW */}
@@ -1087,7 +1110,7 @@ export function ChatPage({
                           </div>
                         )}
 
-                        <form
+                        {user.isLoggedIn ? <form
                           onSubmit={(e) => void handleReplySubmit(e, post.id)}
                           className="flex items-center gap-2"
                         >
@@ -1110,7 +1133,7 @@ export function ChatPage({
                           >
                             Reply
                           </button>
-                        </form>
+                        </form> : <Link to="/login" className="inline-flex rounded-full bg-[#059669] px-4 py-2 text-xs font-semibold text-white">Sign in to reply</Link>}
                       </div>
                     )}
                   </article>
@@ -1173,7 +1196,12 @@ export function ChatPage({
                 </button>
               </div>
 
-              <form
+              {!user.isLoggedIn ? (
+                <div className="px-6 py-5 text-center">
+                  <p className="text-sm text-[#4B5563]">Sign in to post to the Campus Community.</p>
+                  <Link to="/login" className="mt-4 inline-flex min-h-10 items-center justify-center rounded-full bg-[#059669] px-6 text-sm font-semibold text-white">Sign in</Link>
+                </div>
+              ) : <form
                 onSubmit={handleAskSubmit}
                 className="flex flex-col gap-4 px-6 py-5"
               >
@@ -1258,7 +1286,7 @@ export function ChatPage({
                     Post Question
                   </button>
                 </div>
-              </form>
+              </form>}
             </motion.div>
           </div>
         )}

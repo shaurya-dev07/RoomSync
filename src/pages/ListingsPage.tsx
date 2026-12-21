@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import {
   CheckCircle2,
   Heart,
@@ -94,6 +94,8 @@ type SortOption = "rent-asc" | "distance-asc";
 
 export function ListingsPage() {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const initialQuery = searchParams.get("q") ?? "";
 
   const [allListings, setAllListings] = useState<Listing[]>(loadAllListings);
   const [shortlistedIds, setShortlistedIds] = useState<string[]>(loadShortlist);
@@ -107,8 +109,14 @@ export function ListingsPage() {
     useState<(typeof TYPE_FILTERS)[number]>("All");
   const [occupancyFilter, setOccupancyFilter] =
     useState<(typeof OCCUPANCY_FILTERS)[number]>("Any");
-  const [searchQuery, setSearchQuery] = useState("");
+  const [searchQuery, setSearchQuery] = useState(initialQuery);
   const [sortBy, setSortBy] = useState<SortOption>("rent-asc");
+
+  // Sync search bar if URL ?q= changes
+  useEffect(() => {
+    const q = searchParams.get("q") ?? "";
+    setSearchQuery(q);
+  }, [searchParams]);
 
   // Fetch listings from backend API whenever filters change
   useEffect(() => {

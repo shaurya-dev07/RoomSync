@@ -6,7 +6,9 @@ import {
   Heart,
   MapPin,
   MessageSquare,
+  SlidersHorizontal,
   Sparkles,
+  Users,
   X,
 } from "lucide-react";
 import { apiClient } from "@/api/client";
@@ -82,8 +84,11 @@ const EASE_OUT: [number, number, number, number] = [0.22, 1, 0.36, 1];
 export function MatchesPage() {
   const navigate = useNavigate();
   const prefersReducedMotion = useReducedMotion();
-  const { user, preferences, openOrCreateConversation } = useUser();
+  const { user, isAuthLoading, preferences, openOrCreateConversation } = useUser();
 
+  const [prefsStatus, setPrefsStatus] = useState<
+    "checking" | "completed" | "incomplete"
+  >("checking");
   const [matches, setMatches] = useState<MatchProfile[]>(SAMPLE_MATCHES);
   const [likedIds, setLikedIds] = useState<string[]>([
     "student-ananya",
@@ -93,9 +98,49 @@ export function MatchesPage() {
     null,
   );
 
+  // Check whether the logged-in student has completed their preferences/onboarding
   useEffect(() => {
+    if (isAuthLoading) return;
     if (!user.isLoggedIn) {
-      setMatches(SAMPLE_MATCHES);
+      setPrefsStatus("incomplete");
+      return;
+    }
+
+    const localKey = user.email
+      ? `roomsync_prefs_done_${user.email.toLowerCase()}`
+      : "roomsync_prefs_done";
+    const localDone =
+      typeof window !== "undefined" &&
+      window.localStorage.getItem(localKey) === "true";
+
+    let cancelled = false;
+    setPrefsStatus("checking");
+
+    apiClient
+      .get("/preferences/me")
+      .then((res) => {
+        if (cancelled) return;
+        const pref = res.data?.preference;
+        if (pref && typeof pref === "object") {
+          setPrefsStatus("completed");
+        } else if (localDone) {
+          setPrefsStatus("completed");
+        } else {
+          setPrefsStatus("incomplete");
+        }
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setPrefsStatus(localDone ? "completed" : "incomplete");
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isAuthLoading, user.isLoggedIn, user.email]);
+
+  useEffect(() => {
+    if (!user.isLoggedIn || prefsStatus !== "completed") {
       return;
     }
 
@@ -210,7 +255,13 @@ export function MatchesPage() {
     return () => {
       cancelled = true;
     };
-  }, [user.isLoggedIn, preferences.sleepSchedule, preferences.foodHabit, preferences.budget]);
+  }, [
+    user.isLoggedIn,
+    prefsStatus,
+    preferences.sleepSchedule,
+    preferences.foodHabit,
+    preferences.budget,
+  ]);
 
   const handleStartChat = async (match: MatchProfile) => {
     const conv = await openOrCreateConversation({
@@ -233,6 +284,86 @@ export function MatchesPage() {
       setMutualModalMatch(match);
     }
   };
+
+  if (isAuthLoading || (user.isLoggedIn && prefsStatus === "checking")) {
+    return (
+      <div className="flex min-h-[52vh] items-center justify-center">
+        <div className="flex flex-col items-center gap-3 text-center">
+          <div className="size-8 animate-spin rounded-full border-2 border-[#A7F3D0] border-t-[#059669]" />
+          <p className="text-sm font-medium text-[#4B5563]">
+            Checking your roommate profile...
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  // Gate 1: Not logged in
+  if (!user.isLoggedIn) {
+    return (
+      <div className="flex min-h-[56vh] w-full items-center justify-center py-6">
+        <div className="flex w-full max-w-lg flex-col items-center rounded-3xl border border-[#E2E8E5] bg-gradient-to-b from-[#FAF8F2] via-[#FFFFFF] to-[#ECFDF5]/60 px-6 py-12 text-center shadow-sm sm:px-10 sm:py-14">
+          <div className="inline-flex size-16 items-center justify-center rounded-2xl bg-[#059669] text-white shadow-lg shadow-[#059669]/20">
+            <Users className="size-7" aria-hidden />
+          </div>
+          <h1 className="mt-6 font-display text-2xl font-bold tracking-tight text-[#111827] sm:text-3xl">
+            Sign in to find a roommate
+          </h1>
+          <p className="mt-3 max-w-[38ch] text-sm leading-relaxed text-[#4B5563] sm:text-base">
+            Sign in and fill your preferences to see compatible roommate matches.
+          </p>
+          <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
+            <Link
+              to="/login"
+              className="inline-flex min-h-11 items-center justify-center rounded-full bg-[#059669] px-7 text-sm font-semibold text-white shadow-sm shadow-[#059669]/20 transition-colors hover:bg-[#047857] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#059669]"
+            >
+              Sign in
+            </Link>
+            <Link
+              to="/"
+              className="inline-flex min-h-11 items-center justify-center rounded-full border border-[#E2E8E5] bg-white px-6 text-sm font-semibold text-[#111827] transition-colors hover:border-[#059669]/35 hover:bg-[#ECFDF5]/60"
+            >
+              Go Home
+            </Link>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // Gate 2: Logged in as student, preferences not completed
+  if (user.role === "student" && prefsStatus === "incomplete") {
+    return (
+      <div className="flex min-h-[56vh] w-full items-center justify-center py-6">
+        <div className="flex w-full max-w-lg flex-col items-center rounded-3xl border border-[#E2E8E5] bg-gradient-to-b from-[#FAF8F2] via-[#FFFFFF] to-[#ECFDF5]/60 px-6 py-12 text-center shadow-sm sm:px-10 sm:py-14">
+          <div className="inline-flex size-16 items-center justify-center rounded-2xl bg-[#059669] text-white shadow-lg shadow-[#059669]/20">
+            <SlidersHorizontal className="size-7" aria-hidden />
+          </div>
+          <h1 className="mt-6 font-display text-2xl font-bold tracking-tight text-[#111827] sm:text-3xl">
+            Complete your preferences first
+          </h1>
+          <p className="mt-3 max-w-[40ch] text-sm leading-relaxed text-[#4B5563] sm:text-base">
+            Tell us your budget, lifestyle, and campus preferences so we can
+            calculate your best matches.
+          </p>
+          <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
+            <Link
+              to="/onboarding"
+              className="inline-flex min-h-11 items-center justify-center rounded-full bg-[#059669] px-7 text-sm font-semibold text-white shadow-sm shadow-[#059669]/20 transition-colors hover:bg-[#047857] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#059669]"
+            >
+              Fill Preferences
+            </Link>
+            <Link
+              to="/"
+              className="inline-flex min-h-11 items-center justify-center rounded-full border border-[#E2E8E5] bg-white px-6 text-sm font-semibold text-[#111827] transition-colors hover:border-[#059669]/35 hover:bg-[#ECFDF5]/60"
+            >
+              Go Home
+            </Link>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="flex w-full flex-col gap-7">

@@ -106,6 +106,13 @@ conversationRouter.post("/", protect, async (req, res) => {
 // GET /api/messages/:conversationId
 messageRouter.get("/:conversationId", protect, async (req, res) => {
   try {
+    const conversation = await Conversation.findById(req.params.conversationId);
+    if (!conversation) {
+      return res.status(404).json({ message: "Conversation not found." });
+    }
+    if (!conversation.participantIds.some((id) => String(id) === String(req.user._id))) {
+      return res.status(403).json({ message: "Forbidden." });
+    }
     const messages = await Message.find({
       conversationId: req.params.conversationId,
     }).sort({ createdAt: 1 });
@@ -131,6 +138,9 @@ messageRouter.post("/:conversationId", protect, async (req, res) => {
     const conversation = await Conversation.findById(req.params.conversationId);
     if (!conversation) {
       return res.status(404).json({ message: "Conversation not found." });
+    }
+    if (!conversation.participantIds.some((id) => String(id) === String(req.user._id))) {
+      return res.status(403).json({ message: "Forbidden." });
     }
 
     const message = await Message.create({
